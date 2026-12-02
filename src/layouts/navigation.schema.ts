@@ -225,6 +225,11 @@ export const navigationSchema: NavEntry[] = [
         permission: PERMISSIONS.termAcceptances.view,
       },
       {
+        label: "Usuários",
+        to: "/users",
+        permission: PERMISSIONS.users.view,
+      },
+      {
         label: "Configurações",
         to: "/configuracoes",
         permission: PERMISSIONS.users.view,

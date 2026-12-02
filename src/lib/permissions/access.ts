@@ -128,6 +128,9 @@ export const PERMISSIONS = {
     view: "google-calendar.view",
     update: "google-calendar.update",
   },
+  teacherSchedules: {
+    view: "teacher-schedules.view",
+  },
 } as const;
 
 export type PermissionName =
@@ -154,7 +157,8 @@ export type PermissionName =
   | (typeof PERMISSIONS.libraryCategories)[keyof typeof PERMISSIONS.libraryCategories]
   | (typeof PERMISSIONS.libraryMaterials)[keyof typeof PERMISSIONS.libraryMaterials]
   | (typeof PERMISSIONS.makeupClasses)[keyof typeof PERMISSIONS.makeupClasses]
-  | (typeof PERMISSIONS.googleCalendar)[keyof typeof PERMISSIONS.googleCalendar];
+  | (typeof PERMISSIONS.googleCalendar)[keyof typeof PERMISSIONS.googleCalendar]
+  | (typeof PERMISSIONS.teacherSchedules)[keyof typeof PERMISSIONS.teacherSchedules];
 
 export function canAccessPath(
   path: string,
@@ -235,6 +239,12 @@ export function canAccessPath(
   if (path.startsWith("/teachers")) {
     return hasPermission(
       PERMISSIONS.teachers.view
+    );
+  }
+
+  if (path.startsWith("/teacher-schedules")) {
+    return hasPermission(
+      PERMISSIONS.teacherSchedules.view
     );
   }
 
@@ -601,6 +611,7 @@ export function resolveRoutePermission(
   if (path.startsWith("/group-classes")) return PERMISSIONS.groupClasses.view;
 
   if (path.startsWith("/calendar")) return PERMISSIONS.lessons.view;
+  if (path.startsWith("/teacher-schedules")) return PERMISSIONS.teacherSchedules.view;
 
   if (path === "/lessons/create") return PERMISSIONS.lessons.create;
   if (/^\/lessons\/\d+\/edit$/.test(path)) return PERMISSIONS.lessons.update;
