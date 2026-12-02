@@ -5,6 +5,7 @@ import { notifySaved } from "@/lib/actionNotification";
 import SingleSelect from "@/components/ui/SingleSelect.vue";
 import AppCombobox from "@/components/ui/AppCombobox.vue";
 import AppDatePicker from "@/components/ui/AppDatePicker.vue";
+import AppTimeInput from "@/components/ui/AppTimeInput.vue";
 import type { SelectOption } from "@/components/ui/select.types";
 import { usePermissions } from "@/composables/usePermissions";
 import {
@@ -14,6 +15,12 @@ import {
   updateExperimentalClass,
 } from "@/lib/experimentalClasses";
 import type { ExperimentalClassPayload } from "@/lib/experimentalClasses";
+
+const props = defineProps<{
+  presetTeacherId?: string | number | null;
+  presetDate?: string;
+  presetTime?: string;
+}>();
 
 const route = useRoute();
 const router = useRouter();
@@ -35,6 +42,7 @@ const canSave = computed(() =>
 const interestedId = ref<string | null>(null);
 const teacherId = ref<string | null>(null);
 const dateClass = ref("");
+const timeClass = ref("");
 const statusClass = ref<string | null>("agendada");
 const conversao = ref(false);
 const selfDeclaredLevel = ref("");
@@ -97,7 +105,9 @@ async function loadForm() {
 
     interestedId.value = String(item.interested_id);
     teacherId.value = item.teacher_id != null ? String(item.teacher_id) : null;
-    dateClass.value = item.date_class ? item.date_class.slice(0, 10) : "";
+    const rawDate = item.date_class ?? "";
+    dateClass.value = rawDate ? rawDate.slice(0, 10) : "";
+    timeClass.value = rawDate.length >= 16 ? rawDate.slice(11, 16) : "";
     statusClass.value = item.status_class;
     conversao.value = item.conversao;
     selfDeclaredLevel.value = item.self_declared_level ?? "";
@@ -127,8 +137,8 @@ async function submit() {
     return;
   }
 
-  if (!dateClass.value) {
-    error.value = "Informe a data da aula.";
+  if (!dateClass.value || !timeClass.value) {
+    error.value = "Informe a data e o horário da aula.";
     return;
   }
 
@@ -143,7 +153,7 @@ async function submit() {
   const payload: ExperimentalClassPayload = {
     interested_id: Number(interestedId.value),
     teacher_id: teacherId.value ? Number(teacherId.value) : null,
-    date_class: dateClass.value,
+    date_class: `${dateClass.value} ${timeClass.value}:00`,
     status_class: statusClass.value ?? "agendada",
     conversao: conversao.value,
     self_declared_level: selfDeclaredLevel.value.trim() || null,
@@ -171,8 +181,26 @@ async function submit() {
   }
 }
 
+function applyPrefill() {
+  if (isEdit.value) return;
+  const qTeacher = props.presetTeacherId ?? route.query.teacher_id;
+  const qDate = props.presetDate ?? (typeof route.query.date === "string" ? route.query.date : "");
+  const qTime = props.presetTime ?? (typeof route.query.time === "string" ? route.query.time : "");
+
+  if (qTeacher && !teacherId.value) {
+    teacherId.value = String(qTeacher);
+  }
+  if (qDate && !dateClass.value) {
+    dateClass.value = qDate.slice(0, 10);
+  }
+  if (qTime && !timeClass.value) {
+    timeClass.value = qTime.slice(0, 5);
+  }
+}
+
 onMounted(async () => {
   await loadSelectOptions();
+  applyPrefill();
   await loadForm();
 });
 </script>
@@ -241,7 +269,7 @@ onMounted(async () => {
 
               <!-- Row 2: Data, Status, Conversão -->
               <div class="row">
-                <div class="col-sm-4">
+                <div class="col-sm-3">
                   <AppDatePicker
                     id="exp-date"
                     v-model="dateClass"
@@ -249,6 +277,17 @@ onMounted(async () => {
                     placeholder="DD/MM/AAAA"
                     required
                   />
+                </div>
+
+                <div class="col-sm-3">
+                  <div class="form-group">
+                    <label class="form-label" for="exp-time">Horário (24h) <span class="text-danger">*</span></label>
+                    <AppTimeInput
+                      id="exp-time"
+                      v-model="timeClass"
+                      required
+                    />
+                  </div>
                 </div>
 
                 <div class="col-sm-4">
