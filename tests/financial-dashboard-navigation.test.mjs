@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer as createHttpServer } from "node:http";
+import { createPinia } from "pinia";
 import { createSSRApp } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -14,7 +15,7 @@ let getActiveNavigationPath;
 let resolveNavigationChild;
 let navigationSchema;
 let financeiroRoutes;
-let FinancialDashboardNavigation;
+let FinancialDashboardNavigation, resolveRoutePermission, canAccessPath;
 
 before(async () => {
   // Compile real source modules and the Vue component without starting HTTP
@@ -45,6 +46,7 @@ before(async () => {
   ({ default: FinancialDashboardNavigation } = await server.ssrLoadModule(
     "/src/components/admin/FinancialDashboardNavigation.vue"
   ));
+  ({ resolveRoutePermission, canAccessPath } = await server.ssrLoadModule("/src/lib/permissions/access.ts"));
 });
 
 after(async () => {
@@ -52,7 +54,7 @@ after(async () => {
 });
 
 const destinations = [
-  "/", "/payments/dashboard", "/payments", "/charges", "/financial-alerts",
+  "/", "/payments/dashboard", "/payments", "/charges",
 ];
 
 test("payment viewers can access the delivered dashboard", () => {
@@ -86,7 +88,7 @@ test("Finance contains just one dashboards menu entry and preserves operational 
   const finance = navigationSchema.find((entry) => entry.kind === "group" && entry.key === "financeiro");
   assert.ok(finance);
   assert.deepEqual(finance.children.map((child) => child.label), [
-    "Painéis", "Cobranças", "Pagamentos", "Inadimplentes",
+    "Painéis", "Cobranças", "Pagamentos",
   ]);
   const panels = finance.children.filter((child) => child.label === "Painéis");
   assert.equal(panels.length, 1);
@@ -184,4 +186,30 @@ test("the real component does not render a payment link without its permission",
   const html = await renderNavigation("/charges", () => false);
   assert.doesNotMatch(html, /href="\/payments\/dashboard"/);
   assert.doesNotMatch(html, /aria-current="page"/);
+});
+
+test("both legacy alert routes redirect to the overdue charges list", async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: financeiroRoutes.map((route) => route.component ? { ...route, component: {} } : route),
+  });
+
+  for (const path of ["/financial-alerts", "/charges/alerts"]) {
+    await router.push(`${path}?status=open`);
+    assert.equal(router.currentRoute.value.name, "Charges");
+    assert.deepEqual(router.currentRoute.value.query, {});
+    assert.equal(router.currentRoute.value.meta.permission, "charges.view");
+    assert.equal(resolveRoutePermission(path), "charges.view");
+    assert.equal(canAccessPath(path, (permission) => permission === "financial-alerts.view"), false);
+    assert.equal(canAccessPath(path, (permission) => permission === "charges.view"), true);
+  }
+});
+
+test("the Charges menu requires access to charges", () => {
+  const group = navigationSchema.find((entry) => entry.key === "financeiro");
+  const child = group.children.find((entry) => entry.label === "Cobranças");
+  const onlyAlerts = (permission) => permission === "financial-alerts.view";
+  const onlyCharges = (permission) => permission === "charges.view";
+  assert.equal(resolveNavigationChild(child, "/", onlyAlerts), null);
+  assert.equal(resolveNavigationChild(child, "/", onlyCharges).to, "/charges");
 });

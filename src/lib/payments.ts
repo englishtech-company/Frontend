@@ -20,7 +20,10 @@ export type PaymentWithReceipt = Payment & {
   };
 };
 
+export type PaymentChargeView = "follow-up" | "paid" | "all";
+
 export type ListPaymentsParams = {
+  chargeView?: PaymentChargeView;
   page?: number;
   limit?: number;
   id?: number;
@@ -82,6 +85,9 @@ export async function listPayments(
   appendExact(query, "amount", params.amount);
   appendDateRange(query, "paid_at", params.paidAtFrom, params.paidAtTo);
   appendExact(query, "charge_status", params.chargeStatus);
+  if (params.chargeView !== "all") {
+    appendExact(query, "charge_view", params.chargeView);
+  }
 
   if (params.hasReceipt !== undefined) {
     query.set("has_receipt", params.hasReceipt ? "1" : "0");

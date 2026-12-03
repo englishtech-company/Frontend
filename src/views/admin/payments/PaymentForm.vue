@@ -20,10 +20,11 @@ import { usePermissions } from "@/composables/usePermissions";
 import {
   getCharge,
   getChargeFinancialSummary,
-  getChargeOptions,
+  searchPaymentCharges,
 } from "@/lib/charges";
 import type {
   ChargeFinancialSummary as ChargeFinancialSummaryData,
+  PaymentChargeGroup,
 } from "@/lib/charges";
 import { confirmDeleteWithReason } from "@/lib/confirm";
 import {
@@ -105,6 +106,18 @@ const receiptInput =
 
 const selectedCharge = ref<Charge | null>(null);
 const chargeOptions = ref<SelectOption[]>([]);
+const chargeGroup = ref<PaymentChargeGroup>("overdue");
+const chargeGroups: { value: PaymentChargeGroup; label: string }[] = [
+  { value: "overdue", label: "Vencidas" },
+  { value: "current", label: "Em dia" },
+];
+const chargeSearch = ref("");
+const loadingChargeOptions = ref(false);
+const hasMoreChargeOptions = ref(false);
+const chargeOptionsError = ref("");
+const chargeSearchVersion = ref(0);
+let chargeRequest = 0;
+let summaryRequest = 0;
 
 const financialSummary =
   ref<ChargeFinancialSummaryData | null>(null);
@@ -334,18 +347,50 @@ function ensureCurrentChargeOption(
   });
 }
 
-async function loadChargeOptions() {
-  const options = await getChargeOptions();
+watch(
+  [chargeGroup, chargeSearch, chargeSearchVersion],
+  ([group, search], previous, onCleanup) => {
+    if (isEdit.value || !hasSavePermission.value) return;
 
-  chargeOptions.value = Object.entries(
-    options
-  ).map(([value, label]) => ({
-    value,
-    label,
-  }));
+    const controller = new AbortController();
+    chargeOptions.value = [];
+    hasMoreChargeOptions.value = false;
+    loadingChargeOptions.value = true;
+    chargeOptionsError.value = "";
+
+    const timer = setTimeout(async () => {
+      try {
+        const result = await searchPaymentCharges(group, search, controller.signal);
+        if (controller.signal.aborted) return;
+        chargeOptions.value = result.options;
+        hasMoreChargeOptions.value = result.has_more;
+      } catch {
+        if (controller.signal.aborted) return;
+        chargeOptionsError.value = "Não foi possível buscar as cobranças.";
+      } finally {
+        if (!controller.signal.aborted) loadingChargeOptions.value = false;
+      }
+    }, previous?.[0] === group && previous[1] !== search ? 250 : 0);
+
+    onCleanup(() => {
+      clearTimeout(timer);
+      controller.abort();
+    });
+  },
+  { immediate: true },
+);
+
+function selectChargeGroup(group: PaymentChargeGroup) {
+  if (group === chargeGroup.value || saving.value) return;
+  chargeId.value = null;
+  chargeSearch.value = "";
+  chargeGroup.value = group;
+  void handleChargeChange(null);
 }
 
 async function loadFinancialSummary() {
+  const request = ++summaryRequest;
+  loadingFinancialSummary.value = false;
   financialSummary.value = null;
   financialSummaryError.value = "";
 
@@ -361,24 +406,29 @@ async function loadFinancialSummary() {
   loadingFinancialSummary.value = true;
 
   try {
-    financialSummary.value =
-      await getChargeFinancialSummary(
-        selectedCharge.value.id,
-        financialSummaryReferenceDate.value
-      );
+    const summary = await getChargeFinancialSummary(
+      selectedCharge.value.id,
+      financialSummaryReferenceDate.value
+    );
+    if (request === summaryRequest) financialSummary.value = summary;
   } catch (exception) {
+    if (request !== summaryRequest) return;
     financialSummaryError.value =
       exception instanceof Error
         ? exception.message
         : "Erro ao carregar o resumo financeiro.";
   } finally {
-    loadingFinancialSummary.value = false;
+    if (request === summaryRequest) loadingFinancialSummary.value = false;
   }
 }
 
 async function handleChargeChange(
   value: string | number | null
 ) {
+  const request = ++chargeRequest;
+  ++summaryRequest;
+  loadingFinancialSummary.value = false;
+  loadingCharge.value = false;
   selectedCharge.value = null;
   financialSummary.value = null;
   financialSummaryError.value = "";
@@ -392,17 +442,18 @@ async function handleChargeChange(
   error.value = "";
 
   try {
-    selectedCharge.value = await getCharge(
-      Number(value)
-    );
+    const charge = await getCharge(Number(value));
+    if (request !== chargeRequest) return;
+    selectedCharge.value = charge;
     await loadFinancialSummary();
   } catch (exception) {
+    if (request !== chargeRequest) return;
     error.value =
       exception instanceof Error
         ? exception.message
         : "Erro ao carregar a cobrança.";
   } finally {
-    loadingCharge.value = false;
+    if (request === chargeRequest) loadingCharge.value = false;
   }
 }
 
@@ -412,8 +463,6 @@ async function loadForm() {
   success.value = "";
 
   try {
-    await loadChargeOptions();
-
     if (!isEdit.value) {
       paidAt.value = toLocalDateTimeInput(
         new Date().toISOString()
@@ -789,17 +838,52 @@ onMounted(loadForm);
 
               <div class="row">
                 <div class="col-lg-7 mb-3">
+                  <div
+                    v-if="!isEdit"
+                    class="d-flex flex-wrap gap-2 mb-2"
+                    role="group"
+                    aria-label="Cobranças disponíveis para pagamento"
+                  >
+                    <button
+                      v-for="group in chargeGroups"
+                      :key="group.value"
+                      type="button"
+                      class="btn btn-sm"
+                      :class="chargeGroup === group.value ? 'btn-primary' : 'btn-outline-primary'"
+                      :aria-pressed="chargeGroup === group.value"
+                      :disabled="saving"
+                      @click="selectChargeGroup(group.value)"
+                    >
+                      {{ group.label }}
+                    </button>
+                  </div>
                   <AppCombobox
+                    :key="chargeGroup"
                     id="payment-charge"
                     v-model="chargeId"
                     label="Cobrança"
                     :options="chargeOptions"
-                    placeholder="Selecione a cobrança"
+                    placeholder="Digite o nome do aluno ou o número da cobrança"
                     hint="Selecione a cobrança que recebeu o pagamento."
-                    :disabled="isEdit"
+                    :disabled="isEdit || saving"
+                    :remote-search="!isEdit"
+                    :loading="loadingChargeOptions"
+                    :error="chargeOptionsError"
                     required
+                    @search="chargeSearch = $event"
                     @change="handleChargeChange"
                   />
+                  <button
+                    v-if="chargeOptionsError"
+                    type="button"
+                    class="btn btn-outline-primary btn-sm mt-2"
+                    @click="chargeSearchVersion++"
+                  >
+                    Tentar novamente
+                  </button>
+                  <small v-if="hasMoreChargeOptions" class="text-muted d-block mt-1">
+                    Há mais resultados. Digite o nome do aluno ou o número da cobrança para refinar a busca.
+                  </small>
                 </div>
 
                 <div class="col-lg-5 mb-3">

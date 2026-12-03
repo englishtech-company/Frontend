@@ -3,7 +3,7 @@ import { PERMISSIONS } from "@/lib/permissions/access";
 
 /**
  * Domínio: Financeiro
- * Módulos: Cobranças, Pagamentos, Inadimplentes, Planos, Cupons
+ * Módulos: Cobranças, Pagamentos, Planos, Cupons
  */
 export const financeiroRoutes: RouteRecordRaw[] = [
   {
@@ -27,6 +27,10 @@ export const financeiroRoutes: RouteRecordRaw[] = [
     name: "Charges",
     component: () => import("../views/admin/charges/ChargeList.vue"),
     meta: { layout3: "layout3", permission: PERMISSIONS.charges.view },
+  },
+  {
+    path: "/charges/alerts",
+    redirect: () => ({ name: "Charges", query: {} }),
   },
   {
     path: "/charges/create",
@@ -67,16 +71,9 @@ export const financeiroRoutes: RouteRecordRaw[] = [
     redirect: "/payments",
   },
 
-  // ─── Inadimplentes ────────────────────────────────────────────────────────
   {
     path: "/financial-alerts",
-    name: "FinancialAlerts",
-    component: () =>
-      import("../views/admin/financial-alerts/FinancialAlertList.vue"),
-    meta: {
-      layout3: "layout3",
-      permission: PERMISSIONS.financialAlerts.view,
-    },
+    redirect: () => ({ name: "Charges", query: {} }),
   },
 
   // ─── Planos ───────────────────────────────────────────────────────────────
