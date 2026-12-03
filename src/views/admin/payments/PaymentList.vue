@@ -14,10 +14,13 @@ import ListPagination from "@/components/ui/ListPagination.vue";
 import SingleSelect from "@/components/ui/SingleSelect.vue";
 import type { SelectOption } from "@/components/ui/select.types";
 import { usePermissions } from "@/composables/usePermissions";
+import { getTodayDateFortaleza } from "@/lib/br/validators";
+import { getChargeFinancialSummary, type ChargeFinancialSummary } from "@/lib/charges";
 import { countActiveFilters } from "@/lib/filters/query";
 import {
   formatChargeStatus,
   formatCurrency,
+  formatDate,
   formatDateTime,
   getChargeStudent,
   getPaymentCharge,
@@ -28,11 +31,32 @@ import {
 } from "@/lib/payments";
 import type { PaymentWithReceipt } from "@/lib/payments";
 import type { StudentDocument } from "@/lib/types";
+import { usePaymentConfirmationStore } from "@/stores/paymentConfirmation";
 
 const {
   canViewPayments,
   canCreatePayments,
+  canViewCharges,
 } = usePermissions();
+
+const savedPayment = usePaymentConfirmationStore().takeSavedPayment();
+const updatedBalance = ref<ChargeFinancialSummary | null>(null);
+const balanceUnavailable = ref(false);
+
+async function loadUpdatedBalance() {
+  if (!savedPayment || !canViewCharges.value) {
+    return;
+  }
+
+  try {
+    updatedBalance.value = await getChargeFinancialSummary(
+      savedPayment.charge_id,
+      getTodayDateFortaleza(),
+    );
+  } catch {
+    balanceUnavailable.value = true;
+  }
+}
 
 const payments = ref<PaymentWithReceipt[]>([]);
 const selectedPayment =
@@ -304,7 +328,10 @@ function goToPage(nextPage: number) {
   loadPayments();
 }
 
-onMounted(loadPayments);
+onMounted(() => {
+  void loadPayments();
+  void loadUpdatedBalance();
+});
 </script>
 
 <template>
@@ -333,6 +360,33 @@ onMounted(loadPayments);
           Novo pagamento
         </RouterLink>
       </div>
+    </div>
+
+    <div
+      v-if="savedPayment"
+      class="alert alert-success d-flex flex-wrap align-items-center justify-content-between gap-2"
+    >
+      <div role="status">
+        <strong>Pagamento de {{ formatCurrency(savedPayment.amount) }} registrado.</strong>
+        <div v-if="canViewCharges">
+          <template v-if="updatedBalance">
+            Saldo restante da cobrança #{{ savedPayment.charge_id }}:
+            <strong>{{ formatCurrency(updatedBalance.total_due_amount) }}</strong>
+            <span class="text-muted"> em {{ formatDate(updatedBalance.reference_date) }}.</span>
+          </template>
+          <template v-else-if="balanceUnavailable">
+            Não foi possível consultar o saldo atualizado.
+          </template>
+          <template v-else>Consultando saldo atualizado…</template>
+        </div>
+      </div>
+      <RouterLink
+        v-if="canViewCharges"
+        :to="{ name: 'ChargeView', params: { id: savedPayment.charge_id } }"
+        class="btn btn-outline-primary btn-sm"
+      >
+        Ver cobrança
+      </RouterLink>
     </div>
 
     <div

@@ -56,9 +56,11 @@ import type {
   Charge,
   StudentDocument,
 } from "@/lib/types";
+import { usePaymentConfirmationStore } from "@/stores/paymentConfirmation";
 
 const route = useRoute();
 const router = useRouter();
+const paymentConfirmation = usePaymentConfirmationStore();
 
 const {
   canCreatePayments,
@@ -646,6 +648,12 @@ async function submit() {
     }
 
     payment.value = savedPayment;
+    if (!isEdit.value) {
+      paymentConfirmation.savedPayment = {
+        charge_id: savedPayment.charge_id,
+        amount: savedPayment.amount,
+      };
+    }
 
     try {
       await saveReceipt(savedPayment);
@@ -667,7 +675,9 @@ async function submit() {
       return;
     }
 
-    notifySaved("Pagamento", isEdit.value);
+    if (isEdit.value) {
+      notifySaved("Pagamento", true);
+    }
     await router.push("/payments");
   } catch (exception) {
     error.value =
@@ -675,6 +685,9 @@ async function submit() {
         ? exception.message
         : "Erro ao salvar o pagamento.";
   } finally {
+    if (router.currentRoute.value.path !== "/payments") {
+      paymentConfirmation.savedPayment = null;
+    }
     saving.value = false;
   }
 }
