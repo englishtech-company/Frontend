@@ -46,8 +46,8 @@ async function submitPayment(t, {
   globalThis.fetch = async (url, options) => {
     const { pathname, searchParams } = new URL(url, "http://localhost");
     calls.push({ pathname, searchParams, afterSave: paymentSaved });
-    if (pathname === "/api/charges/plucks") {
-      return Response.json({ plucks: { charges: { 3: "Cobrança 3" } } });
+    if (pathname === "/api/charges/payment-options") {
+      return Response.json({ options: [{ value: "3", label: "Cobrança 3" }], has_more: false });
     }
     if (pathname === "/api/charges/3") {
       return Response.json({ charge: { id: 3, status: "overdue" } });

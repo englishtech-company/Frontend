@@ -360,7 +360,7 @@ export function canAccessPath(
     );
   }
 
-  if (path.startsWith("/charges")) {
+  if (path.startsWith("/charges") || path === "/financial-alerts") {
     return hasPermission(
       PERMISSIONS.charges.view
     );
@@ -375,12 +375,6 @@ export function canAccessPath(
   if (path.startsWith("/payments")) {
     return hasPermission(
       PERMISSIONS.payments.view
-    );
-  }
-
-  if (path.startsWith("/financial-alerts")) {
-    return hasPermission(
-      PERMISSIONS.financialAlerts.view
     );
   }
 
@@ -574,7 +568,7 @@ export function resolveRoutePermission(
     return PERMISSIONS.charges.update;
   }
 
-  if (path.startsWith("/charges")) {
+  if (path.startsWith("/charges") || path === "/financial-alerts") {
     return PERMISSIONS.charges.view;
   }
 
@@ -584,10 +578,6 @@ export function resolveRoutePermission(
 
   if (path.startsWith("/payments")) {
     return PERMISSIONS.payments.view;
-  }
-
-  if (path.startsWith("/financial-alerts")) {
-    return PERMISSIONS.financialAlerts.view;
   }
 
   if (path.startsWith("/permissions")) {

@@ -13,7 +13,17 @@ import type {
   Paginated,
 } from "@/lib/types";
 
+export type ChargeListGroup = "overdue" | "current" | "paid" | "cancelled";
+export type PaymentChargeGroup = Extract<ChargeListGroup, "overdue" | "current">;
+
+export type PaymentChargeOptions = {
+  options: { value: string; label: string }[];
+  has_more: boolean;
+};
+
 export type ListChargesParams = {
+  group?: ChargeListGroup;
+  studentScope?: "exclude-inactive" | "inactive";
   page?: number;
   limit?: number;
   id?: number;
@@ -104,6 +114,8 @@ export async function listCharges(
   appendExact(query, "expected_amount", params.expectedAmount);
   appendDateRange(query, "due_date", params.dueDateFrom, params.dueDateTo);
   appendExact(query, "status", params.status);
+  appendExact(query, "group", params.group);
+  appendExact(query, "student_scope", params.studentScope);
 
   const response = await api<
     ApiListResponse<"charges", ChargeWithCurrentBalance>
@@ -185,14 +197,15 @@ export async function deleteCharge(
   });
 }
 
-export async function getChargeOptions(): Promise<
-  Record<string, string>
-> {
-  const response = await api<ChargePlucksResponse>(
-    "/charges/plucks"
-  );
+export async function searchPaymentCharges(
+  group: PaymentChargeGroup,
+  search: string,
+  signal?: AbortSignal,
+): Promise<PaymentChargeOptions> {
+  const query = new URLSearchParams({ group });
+  appendExact(query, "search", search.trim());
 
-  return response.plucks.charges;
+  return api<PaymentChargeOptions>(`/charges/payment-options?${query}`, { signal });
 }
 
 export async function getChargeStudentOptions(): Promise<

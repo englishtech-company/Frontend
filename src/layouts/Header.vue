@@ -5,48 +5,30 @@
     <div class="header-content">
       <nav class="navbar navbar-expand">
         <div class="collapse navbar-collapse justify-content-end">
-          <ul class="navbar-nav header-right">
-            <!-- Gear icon: Configurações (hidden if no config permission) -->
-            <li v-if="canAccessSettings" class="nav-item dropdown notification_dropdown">
-              <RouterLink
-                to="/configuracoes"
-                class="nav-link bell p-0"
-                aria-label="Configurações do sistema"
-                title="Configurações"
+          <ul class="navbar-nav header-right header-actions">
+            <li class="nav-item">
+              <button
+                type="button"
+                class="nav-link header-action"
+                :aria-label="isDark ? 'Ativar modo claro' : 'Ativar modo escuro'"
+                :title="isDark ? 'Ativar modo claro' : 'Ativar modo escuro'"
+                @click="mode"
               >
-                <svg
-                  id="icon-settings"
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  class="feather feather-settings"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="3"></circle>
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                </svg>
-              </RouterLink>
-            </li>
-            <!-- Theme toggle -->
-            <li class="nav-item dropdown notification_dropdown">
-              <a :class="`nav-link bell dlab-theme-mode p-0 ${themeIcon ? 'active' : ''}`" href="javascript:void(0);" @click="mode">
-                <i id="icon-light" class="fas fa-sun"></i>
-                <i id="icon-dark" class="fas fa-moon"></i>
-              </a>
+                <i class="fas" :class="isDark ? 'fa-sun' : 'fa-moon'" aria-hidden="true"></i>
+              </button>
             </li>
             <NotificationBell />
             <li class="nav-item dropdown header-profile">
-              <a class="nav-link" href="javascript:void(0);" role="button" data-bs-toggle="dropdown" aria-label="Menu do usuário">
-                <span class="header-profile__icon">
-                  <i class="fa fa-user" aria-hidden="true"></i>
-                </span>
-              </a>
+              <button
+                type="button"
+                class="nav-link header-action"
+                data-bs-toggle="dropdown"
+                aria-label="Menu do usuário"
+                aria-expanded="false"
+                title="Menu do usuário"
+              >
+                <i class="fas fa-user" aria-hidden="true"></i>
+              </button>
               <div class="dropdown-menu dropdown-menu-right">
                 <RouterLink to="/profile" class="dropdown-item ai-icon">
                   <svg
@@ -201,14 +183,14 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, watchEffect, watch } from "vue";
+import { defineComponent, ref, watchEffect } from "vue";
 import { SVGImage } from "@/constent/Theme";
 import { useAuthStore } from "@/stores/auth";
 import { RouterLink } from "vue-router";
 import router from "@/router";
 import JobSelectOption from "@/elements/JobSelectOption.vue";
 import NotificationBell from "@/layouts/NotificationBell.vue";
-import { useFilteredMenu } from "@/layouts/useFilteredMenu";
+import { useBodyThemeVersion } from "@/composables/useBodyThemeVersion";
 
 export default defineComponent({
   name: "header_",
@@ -218,11 +200,9 @@ export default defineComponent({
   },
   setup() {
     const auth = useAuthStore();
-    const { canAccessSettings } = useFilteredMenu();
+    const { isDark } = useBodyThemeVersion();
     const size = ref(false);
     const title = ref("Dashboard");
-    const themeIcon = ref(false);
-    const bodyTheme = ref<string | any>("light");
     watchEffect(() => {
       const pageTitle = router.currentRoute.value.fullPath.split("/");
       if (pageTitle[1] == "" || pageTitle[1] == "dark") {
@@ -232,22 +212,7 @@ export default defineComponent({
       }
     });
 
-    const observer = new MutationObserver(() => {
-      bodyTheme.value = document.body.getAttribute("data-theme-version");
-    });
-    observer.observe(document.body, {
-      attributes: true,
-      attributeFilter: ["data-theme-version"],
-    });
-    watch(
-      bodyTheme,
-      (from) => {
-        from == "dark" ? (themeIcon.value = true) : (themeIcon.value = false);
-      },
-      { immediate: true }
-    );
-
-    return { size, title, themeIcon, bodyTheme, auth, canAccessSettings };
+    return { size, title, isDark, auth };
   },
   methods: {
     fullScreen() {
@@ -257,11 +222,8 @@ export default defineComponent({
       }
     },
     mode() {
-      if (this.bodyTheme == "light") {
-        document.body.setAttribute("data-theme-version", "dark");
-      } else {
-        document.body.setAttribute("data-theme-version", "light");
-      }
+      const isDark = document.body.getAttribute("data-theme-version") === "dark";
+      document.body.setAttribute("data-theme-version", isDark ? "light" : "dark");
     },
     async logoutHandler() {
       await this.auth.logout();
@@ -272,15 +234,53 @@ export default defineComponent({
 </script>
 
 <style scoped>
-.header-profile__icon {
-  display: inline-flex;
+.header-actions {
+  --header-action-color: var(--primary);
+  --header-action-surface: var(--bs-gray-200);
+  --header-action-hover: var(--rgba-primary-1);
+  --header-badge-text: var(--bs-white);
+
   align-items: center;
-  justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  flex-direction: row;
+  gap: clamp(0.5rem, 1.4vw, 1rem);
+}
+
+[data-theme-version="dark"] .header-actions {
+  --header-action-surface: color-mix(in srgb, var(--primary) 12%, var(--bs-gray-900));
+  --header-action-hover: color-mix(in srgb, var(--primary) 22%, var(--bs-gray-900));
+  --header-badge-text: var(--bs-gray-900);
+}
+
+.header-actions > :deep(.nav-item) {
+  padding: 0;
+}
+
+.header-actions :deep(.header-action) {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  background: #e9ecef;
-  color: var(--primary, #600024);
-  font-size: 1rem;
+  background: var(--header-action-surface);
+  color: var(--header-action-color);
+  line-height: 1;
+}
+
+.header-actions :deep(.header-action > i) {
+  font-size: 1.125rem;
+}
+
+.header-actions :deep(.header-action:hover),
+.header-actions :deep(.header-action[aria-expanded="true"]) {
+  background: var(--header-action-hover);
+  color: var(--header-action-color);
+}
+
+.header-actions :deep(.header-action:focus-visible) {
+  outline: 2px solid var(--header-action-color);
+  outline-offset: 2px;
 }
 </style>
