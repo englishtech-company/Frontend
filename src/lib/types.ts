@@ -114,6 +114,7 @@ export type Student = {
   email: string;
   cpf?: string | null;
   phone?: string | null;
+  whatsapp_phone?: string | null;
   address?: string | null;
   birthdate?: string | null;
   status: string;
@@ -128,6 +129,7 @@ export type Student = {
     | StudentEnrollmentAssignment
     | null;
   enrollments?: Enrollment[];
+  lead?: Lead | null;
   relationships?: {
     teacher_assignments?:
       StudentTeacherAssignment[];
@@ -523,12 +525,20 @@ export type ChargeSchedule = {
   plan_variant?: PlanVariant | null;
 };
 
+export type ChargeCurrentBalance = {
+  reference_date: string;
+  total_due_amount: string;
+};
+
 export type Charge = {
   id: number;
   student_id: number;
   enrollment_id: number;
   charge_schedule_id?: number | null;
   expected_amount: string;
+  remaining_amount?: string | null;
+  total_due_amount?: string | null;
+  current_balance?: ChargeCurrentBalance;
   due_date: string;
   status: ChargeStatus;
   created_at?: string;

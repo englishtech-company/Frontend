@@ -12,7 +12,10 @@ import ListPagination from "@/components/ui/ListPagination.vue";
 import type { SelectOption } from "@/components/ui/select.types";
 import { usePermissions } from "@/composables/usePermissions";
 import { confirmDelete } from "@/lib/confirm";
-import { notifyRemoved } from "@/lib/actionNotification";
+import {
+  notify,
+  notifyRemoved,
+} from "@/lib/actionNotification";
 import { countActiveFilters } from "@/lib/filters/query";
 import {
   deleteCharge,
@@ -31,6 +34,13 @@ import {
   getChargeEnrollment,
   getChargeStudent,
 } from "@/lib/finance/format";
+import {
+  buildChargeOverdueWhatsAppUrl,
+  CHARGE_WHATSAPP_MISSING_PHONE_TOOLTIP,
+  CHARGE_WHATSAPP_MISSING_PHONE_WARNING,
+  CHARGE_WHATSAPP_SEND_TOOLTIP,
+  isChargeOverdueForReminder,
+} from "@/lib/whatsapp";
 import type {
   Charge,
   ChargeStatus,
@@ -200,6 +210,22 @@ async function removeCharge(charge: Charge) {
         ? exception.message
         : "Erro ao remover a cobrança.";
   }
+}
+
+function isOverdueReminderEligible(
+  charge: ChargeWithCurrentBalance
+): boolean {
+  return isChargeOverdueForReminder(charge);
+}
+
+function overdueWhatsAppUrl(
+  charge: ChargeWithCurrentBalance
+): string | null {
+  return buildChargeOverdueWhatsAppUrl(charge);
+}
+
+function notifyMissingWhatsApp() {
+  notify.warning(CHARGE_WHATSAPP_MISSING_PHONE_WARNING);
 }
 
 onMounted(loadCharges);
@@ -495,7 +521,39 @@ onMounted(loadCharges);
                       v-if="showActions"
                       class="text-end text-nowrap"
                     >
+                      <template
+                        v-if="
+                          canViewCharges &&
+                          isOverdueReminderEligible(charge)
+                        "
+                      >
+                        <a
+                          v-if="overdueWhatsAppUrl(charge)"
+                          :href="overdueWhatsAppUrl(charge)!"
+                          class="btn btn-xs sharp btn-success me-1 charge-wa-btn"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          :title="CHARGE_WHATSAPP_SEND_TOOLTIP"
+                          :aria-label="`Enviar lembrete de atraso via WhatsApp para cobrança #${charge.id}`"
+                        >
+                          <i class="fab fa-whatsapp"></i>
+                        </a>
+
+                        <button
+                          v-else
+                          type="button"
+                          class="btn btn-xs sharp btn-success me-1 charge-wa-btn charge-wa-missing"
+                          aria-disabled="true"
+                          :title="CHARGE_WHATSAPP_MISSING_PHONE_TOOLTIP"
+                          :aria-label="`Lembrete indisponível para cobrança #${charge.id}: ${CHARGE_WHATSAPP_MISSING_PHONE_TOOLTIP}`"
+                          @click="notifyMissingWhatsApp"
+                        >
+                          <i class="fab fa-whatsapp"></i>
+                        </button>
+                      </template>
+
                       <RouterLink
+                        v-if="canViewCharges"
                         :to="`/charges/${charge.id}`"
                         class="btn btn-xs sharp btn-outline-primary me-1"
                         :aria-label="`Visualizar cobrança ${charge.id}`"
@@ -547,5 +605,13 @@ onMounted(loadCharges);
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+}
+
+.charge-wa-btn {
+  color: #fff;
+}
+
+.charge-wa-missing {
+  opacity: 0.45;
 }
 </style>
