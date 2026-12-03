@@ -4,13 +4,15 @@
 import { RouterView } from "vue-router";
 import NavHeader from "./layouts/NavHeader.vue";
 import Header from "./layouts/Header.vue";
-import ChatBox from "./layouts/chatbox/ChatBox.vue";
 import Sidebar from "./layouts/Sidebar.vue";
-import AddNewTask from "./components/AddNewTask.vue";
+import ActionNotificationHost from "./components/ui/ActionNotificationHost.vue";
 import { useStore } from "./stores/Store";
 import { storeToRefs } from "pinia";
 import { onMounted, onUnmounted, watchEffect, ref } from "vue";
 import router from "./router";
+import RbacAuditPanel from "./components/dev/RbacAuditPanel.vue";
+
+const isDev = import.meta.env.DEV;
 
 const store = useStore();
 const { naveHeader, iconHover } = storeToRefs(store);
@@ -69,7 +71,6 @@ onUnmounted(() => {
   <div id="main-wrapper" :class="`show ${naveHeader ? 'menu-toggle' : ''} ${iconHover ? 'iconhover-toggle' : ''}`">
     <component :is="$route.meta.layout">
       <NavHeader />
-      <ChatBox />
       <Header />
       <Sidebar />
       <div class="content-body">
@@ -87,14 +88,12 @@ onUnmounted(() => {
     </component>
     <component :is="$route.meta.layout2">
       <NavHeader />
-      <ChatBox />
       <Header />
       <Sidebar />
       <RouterView />
     </component>
     <component :is="$route.meta.layout3">
       <NavHeader />
-      <ChatBox />
       <Header />
       <Sidebar />
       <div class="content-body" ref="contentHeight">
@@ -111,19 +110,19 @@ onUnmounted(() => {
       </div>
     </component>
     <component :is="$route.meta.layout4">
-      <div class="vh-100">
+      <div class="layout-public min-vh-100">
         <RouterView />
       </div>
     </component>
     <component :is="$route.meta.layout5">
       <NavHeader />
-      <ChatBox />
       <Header />
       <Sidebar />
       <div class="content-body">
         <RouterView />
       </div>
     </component>
-    <AddNewTask />
+    <ActionNotificationHost />
+    <RbacAuditPanel v-if="isDev" />
   </div>
 </template>

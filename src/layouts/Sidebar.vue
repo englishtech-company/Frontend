@@ -1,107 +1,216 @@
 <!-- @format -->
+<!--
+  Sidebar.vue  (Phase 3 — schema-driven)
 
+  Driven entirely by useFilteredMenu() which reads navigation.schema.ts.
+  No hardcoded links remain here.
+
+  Accordion expansion:
+    - `expandedKey` tracks which group dropdown is open.
+    - A watcher on `openGroupKey` (from useFilteredMenu) syncs it with the
+      current route so that:
+        • Navigating to /configuracoes opens the "administracao" group
+        • Following /auditoria (redirect) also opens it
+        • Landing on /enrollments/create expands "matriculas"
+    - Clicking a group header manually toggles its accordion, allowing
+      the user to collapse/re-open independently.
+-->
 <template>
   <div class="dlabnav" @mouseenter="iconHover = true" @mouseleave="iconHover = false">
     <div class="dlabnav-scroll">
-      <ul class="metismenu" id="menu">
-        <li class="nav-label first">Main Menu</li>
-        <template v-for="({ title, icons, className, subMenuItems, to }, ind) in MenuItems" :key="ind">
-          <li v-if="className == 'sub-menu'" :class="addActive == title ? (!showMenu ? 'mm-active' : '') : ''">
-            <RouterLink class="has-arrow" to="?" data-bs-toggle="collapse" :data-bs-target="`#collapseExample${ind}`" aria-expanded="false" @click="addActive == title ? (showMenu = !showMenu) : null">
-              <i :class="icons"></i>{{ " " }}
-              <span class="nav-text">{{ title }}</span>
-            </RouterLink>
-            <ul :class="`collapse mm-show ${addActive == title ? 'mm-active show' : ''}`" :id="`collapseExample${ind}`">
-              <template v-for="({ menu, subMenuDownItems, className, to }, index) in subMenuItems" :key="index">
-                <li v-if="className == 'sub-menu-down'">
-                  <RouterLink :class="`has-arrow collapsed`" to="?" data-bs-toggle="collapse" :data-bs-target="`#collapseExample2${index}`" aria-expanded="false">{{ menu }}</RouterLink>
-                  <ul aria-expanded="false" :class="`collapse`" :id="`collapseExample2${index}`">
-                    <li v-for="({ child, to }, ind) in subMenuDownItems" :key="ind">
-                      <RouterLink :to="`${to}`" :class="{ active: $route.path === to }">{{ child }}</RouterLink>
-                    </li>
-                  </ul>
-                </li>
-                <li v-else>
-                  <RouterLink :to="`${to}`" :class="{ active: $route.path === to }">{{ menu }}</RouterLink>
-                </li>
-              </template>
+      <ul class="metismenu" id="menu" role="menubar">
+        <li class="nav-label first">Menu Principal</li>
+
+        <template v-for="entry in menuEntries" :key="entry.kind === 'group' ? entry.key : entry.to">
+          <!-- ── Group (dropdown) ────────────────────────────────────── -->
+          <li
+            v-if="entry.kind === 'group'"
+            :class="['sidebar-group', { 'mm-active': expandedKey === entry.key }]"
+            role="none"
+          >
+            <a
+              :id="`sidebar-group-${entry.key}`"
+              class="has-arrow sidebar-group__trigger"
+              href="javascript:void(0);"
+              role="button"
+              :aria-expanded="expandedKey === entry.key"
+              :aria-controls="`sidebar-children-${entry.key}`"
+              @click.prevent="toggleGroup(entry.key)"
+            >
+              <i :class="entry.icon" aria-hidden="true"></i>
+              {{ " " }}
+              <span class="nav-text">{{ entry.label }}</span>
+            </a>
+
+            <ul
+              :id="`sidebar-children-${entry.key}`"
+              class="mm-collapse"
+              :class="{ 'mm-show': expandedKey === entry.key }"
+              role="menu"
+              :aria-labelledby="`sidebar-group-${entry.key}`"
+            >
+              <li
+                v-for="child in entry.children"
+                :key="child.to"
+                role="none"
+              >
+                <RouterLink
+                  :to="child.to"
+                  role="menuitem"
+                  :aria-current="isChildActive(child.to) ? 'page' : undefined"
+                  :class="{ active: isChildActive(child.to) }"
+                >
+                  {{ child.label }}
+                </RouterLink>
+              </li>
             </ul>
           </li>
-          <li class="nav-label" v-else-if="className == 'menu-title'">{{ title }}</li>
-          <li v-else>
-            <RouterLink :to="`${to}`" aria-expanded="false" :class="{ active: $route.path === to }">
-              <i :class="icons"></i>
-              <span class="nav-text">{{ title }}</span>
+
+          <!-- ── Direct item ────────────────────────────────────────── -->
+          <li v-else role="none">
+            <RouterLink
+              :to="entry.to"
+              aria-expanded="false"
+              role="menuitem"
+              :aria-current="isItemActive(entry.to) ? 'page' : undefined"
+              :class="{
+                active: isItemActive(entry.to),
+              }"
+            >
+              <i :class="entry.icon" aria-hidden="true"></i>
+              <span class="nav-text">{{ entry.label }}</span>
             </RouterLink>
           </li>
         </template>
       </ul>
-      <div class="copyright">
-        <p>Edumin Saas Admin © {{ new Date().getFullYear() }} All Rights Reserved</p>
-        <p class="fs-12">
-          Made with
-          <span
-            class="heart"
-            @click="(e) => {
-          (e.target as HTMLSpanElement).classList.toggle('heart-blast')
-        }"
-          ></span>
-          by DexignLab
-        </p>
-      </div>
+    </div>
+
+    <div class="copyright sidebar-copyright">
+      <p>EnglishTech &copy; {{ currentYear }}</p>
     </div>
   </div>
 </template>
 
-<script lang="ts">
-import { defineComponent, ref, watchEffect } from "vue";
-import MenuItems from "@/layouts/Menu";
-import router from "@/router";
-import { useStore } from "@/stores/Store";
+<script lang="ts" setup>
+import { ref, watch, computed } from "vue";
+import { useRoute, RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
+import { useStore } from "@/stores/Store";
+import { useFilteredMenu } from "@/layouts/useFilteredMenu";
+import { getActiveNavigationPath } from "@/layouts/navigationMatching";
 
-export default defineComponent({
-  name: "sidebar_",
-  setup() {
-    const { iconHover } = storeToRefs(useStore());
-    const addActive = ref("Dashboard");
-    const showMenu = ref(false);
-    function menuActive() {
-      MenuItems.map((el) => {
-        if (router.currentRoute.value.fullPath == el.to) {
-          addActive.value = String(el.title);
-        }
-        el.subMenuItems?.map((ell) => {
-          if (router.currentRoute.value.fullPath == ell.to) {
-            addActive.value = String(el.title);
-          }
-          ell.subMenuDownItems?.map((ele) => {
-            if (router.currentRoute.value.fullPath == ele.to) {
-              addActive.value = String(el.title);
-            }
-          });
-        });
-      });
+// ── Store ──────────────────────────────────────────────────────────────────
+const { iconHover } = storeToRefs(useStore());
 
-      // for (const list of document.querySelectorAll(".has-arrow")) {
-      //   if (list.classList.contains("active")) {
-      //     console.log(list);
-      //   }
-      // }
+// ── Menu ───────────────────────────────────────────────────────────────────
+const { menuEntries, openGroupKey } = useFilteredMenu();
+
+// ── Route ──────────────────────────────────────────────────────────────────
+const route = useRoute();
+
+// ── Accordion state ────────────────────────────────────────────────────────
+/**
+ * expandedKey: which group dropdown is currently open.
+ * null = all collapsed.
+ */
+const expandedKey = ref<string | null>(null);
+
+/**
+ * Route watcher — syncs accordion with route.matched.
+ * Runs immediately on mount and on every navigation.
+ * Only auto-expands; never auto-collapses a manually opened group.
+ */
+watch(
+  openGroupKey,
+  (key) => {
+    if (key !== null) {
+      expandedKey.value = key;
     }
-    watchEffect(() => {
-      menuActive();
-    });
-    return { showMenu, MenuItems, addActive, iconHover };
   },
-});
+  { immediate: true }
+);
+
+function toggleGroup(key: string) {
+  expandedKey.value = expandedKey.value === key ? null : key;
+}
+
+// ── Active state helpers ───────────────────────────────────────────────────
+const activeNavigationPath = computed(() =>
+  getActiveNavigationPath(
+    route.path,
+    menuEntries.value.flatMap((entry) =>
+      entry.kind === "group"
+        ? entry.children.map((child) => child.to)
+        : [entry.to]
+    )
+  )
+);
+
+function isItemActive(to: string): boolean {
+  return activeNavigationPath.value === to;
+}
+
+function isChildActive(to: string): boolean {
+  return activeNavigationPath.value === to;
+}
+
+// ── Misc ───────────────────────────────────────────────────────────────────
+const currentYear = computed(() => new Date().getFullYear());
 </script>
 
 <style>
+/* ── Layout ────────────────────────────────────────────────────────────────── */
+.dlabnav {
+  display: flex;
+  flex-direction: column;
+}
+
+.dlabnav .dlabnav-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dlabnav .sidebar-copyright {
+  flex-shrink: 0;
+  margin-top: auto;
+  margin-bottom: 0;
+  padding: 1rem 1rem 1.25rem;
+  text-align: center;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  background: var(--sidebar-bg);
+}
+
+.dlabnav .sidebar-copyright p {
+  margin: 0;
+}
+
+/* ── Accordion ─────────────────────────────────────────────────────────────── */
+.mm-collapse {
+  display: none;
+  overflow: hidden;
+  transition: height 0.25s ease;
+}
+
+.mm-collapse.mm-show {
+  display: block;
+}
+
 .mm-show {
   transition: all 0.3s linear;
 }
+
+/* ── Active link ───────────────────────────────────────────────────────────── */
 .metismenu .active {
   color: var(--primary) !important;
+}
+
+/* ── Group trigger ─────────────────────────────────────────────────────────── */
+.sidebar-group__trigger {
+  cursor: pointer;
+}
+
+.sidebar-group.mm-active > .sidebar-group__trigger {
+  color: var(--primary);
 }
 </style>

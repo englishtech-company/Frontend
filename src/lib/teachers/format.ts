@@ -1,0 +1,68 @@
+import { formatDatePt, formatDateTimePt } from "@/lib/datetime/format";
+import type { Student, StudentTeacherAssignment, Teacher, TeacherStatus } from "@/lib/types";
+import { formatStudentStatusBadge } from "@/lib/students/format";
+
+export type TeacherStatusBadge = {
+  label: string;
+  class: string;
+};
+
+const STATUS_MAP: Record<TeacherStatus, TeacherStatusBadge> = {
+  active: { label: "Ativo", class: "badge-success" },
+  inactive: { label: "Inativo", class: "badge-secondary" },
+};
+
+export function formatTeacherStatusBadge(status: TeacherStatus | string): TeacherStatusBadge {
+  const normalized = status?.toLowerCase() ?? "";
+  return (
+    STATUS_MAP[normalized as TeacherStatus] ?? {
+      label: status || "—",
+      class: "badge-light text-dark",
+    }
+  );
+}
+
+export function formatTeacherDate(value?: string | null): string {
+  return formatDatePt(value);
+}
+
+export function formatTeacherDateTime(value?: string | null): string {
+  return formatDateTimePt(value);
+}
+
+export function getTeacherStudentAssignments(teacher: Teacher): StudentTeacherAssignment[] {
+  return teacher.relationships?.student_assignments ?? [];
+}
+
+export function getTeacherCurrentStudents(teacher: Teacher): Student[] {
+  return teacher.relationships?.current_students ?? [];
+}
+
+export function getTeacherActiveStudentCount(teacher: Teacher): number {
+  return getTeacherCurrentStudents(teacher).length;
+}
+
+export function getTeacherAssignmentSince(teacher: Teacher, studentId: number): string {
+  const assignment = getTeacherStudentAssignments(teacher).find(
+    (item) => item.student_id === studentId
+  );
+
+  return formatTeacherDate(assignment?.created_at);
+}
+
+export function getTeacherDaysInSystem(teacher: Teacher): string {
+  if (!teacher.created_at) return "—";
+
+  const start = new Date(teacher.created_at);
+  if (Number.isNaN(start.getTime())) return "—";
+
+  const diffMs = Date.now() - start.getTime();
+  const days = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+
+  return String(days);
+}
+
+export function formatStudentStatusForTeacher(status: string) {
+  return formatStudentStatusBadge(status);
+}
+

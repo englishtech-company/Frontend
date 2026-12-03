@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build",
-    "type-check": "vue-tsc --build --force"
+    "type-check": "vue-tsc --build --force",
+    "test:financial-navigation": "node --test tests/financial-dashboard-navigation.test.mjs",
+    "test:financial": "node --test --test-concurrency=1 tests/*.test.mjs"
   },
   "dependencies": {
     "@ckeditor/ckeditor5-build-classic": "^41.4.2",
@@ -23,6 +25,7 @@
     "chart.js": "^4.4.3",
     "datatables.net-vue3": "^3.0.1",
     "lightgallery": "^2.7.2",
+    "pdfjs-dist": "^4.10.38",
     "pinia": "^2.1.7",
     "swiper": "^11.1.4",
     "vue": "^3.4.21",
