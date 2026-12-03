@@ -14,7 +14,14 @@ import { notifySaved } from "@/lib/actionNotification";
 import SingleSelect from "@/components/ui/SingleSelect.vue";
 import AppCombobox from "@/components/ui/AppCombobox.vue";
 import AppDatePicker from "@/components/ui/AppDatePicker.vue";
+import AppTimeInput from "@/components/ui/AppTimeInput.vue";
 import type { SelectOption } from "@/components/ui/select.types";
+
+const props = defineProps<{
+  presetTeacherId?: number | null;
+  presetDate?: string;
+  presetTime?: string;
+}>();
 
 const route = useRoute();
 const router = useRouter();
@@ -36,8 +43,13 @@ const form = ref({
   original_date: "",
   expired_date: "",
   new_date: "" as string | null,
+  new_time: "" as string,
   status: "available" as MakeupClassStatus,
 });
+
+const isScheduleRequired = computed(
+  () => form.value.status === "scheduled" || Boolean(form.value.new_date)
+);
 
 const enrollmentsList = ref<Enrollment[]>([]);
 const teachersList = ref<Teacher[]>([]);
@@ -105,9 +117,10 @@ const loadData = async () => {
     form.value.enrollment_id = item.enrollment_id ?? null;
     form.value.group_class_id = item.group_class_id ?? null;
     form.value.teacher_id = item.teacher_id ?? null;
-    form.value.original_date = item.original_date ? item.original_date.slice(0, 16) : "";
-    form.value.expired_date = item.expired_date ? item.expired_date.slice(0, 16) : "";
-    form.value.new_date = item.new_date ? item.new_date.slice(0, 16) : null;
+    form.value.original_date = item.original_date ? item.original_date.slice(0, 10) : "";
+    form.value.expired_date = item.expired_date ? item.expired_date.slice(0, 10) : "";
+    form.value.new_date = item.new_date ? item.new_date.slice(0, 10) : "";
+    form.value.new_time = item.new_date && item.new_date.length >= 16 ? item.new_date.slice(11, 16) : "";
     form.value.status = item.status;
   } catch (err) {
     console.error(err);
@@ -118,16 +131,25 @@ const loadData = async () => {
 };
 
 const submit = async () => {
+  if (isScheduleRequired.value && (!form.value.new_date || !form.value.new_time)) {
+    errorMessage.value = "Informe a nova data e o horário da reposição.";
+    return;
+  }
+
   submitting.value = true;
   errorMessage.value = "";
   try {
+    const newDateTime = form.value.new_date
+      ? `${form.value.new_date} ${form.value.new_time}:00`
+      : null;
+
     const payload = {
       enrollment_id: form.value.enrollment_id,
       group_class_id: form.value.group_class_id,
       teacher_id: form.value.teacher_id,
       original_date: form.value.original_date,
       expired_date: form.value.expired_date,
-      new_date: form.value.new_date || null,
+      new_date: newDateTime,
       status: form.value.status,
     };
 
@@ -155,8 +177,27 @@ const submit = async () => {
   }
 };
 
+const applyPrefill = () => {
+  if (isEdit.value) return;
+  const qTeacher = props.presetTeacherId ?? (route.query.teacher_id ? Number(route.query.teacher_id) : null);
+  const qDate = props.presetDate ?? (typeof route.query.date === "string" ? route.query.date : "");
+  const qTime = props.presetTime ?? (typeof route.query.time === "string" ? route.query.time : "");
+
+  if (qTeacher && Number.isFinite(qTeacher) && !form.value.teacher_id) {
+    form.value.teacher_id = qTeacher;
+  }
+  if (qDate && !form.value.new_date) {
+    form.value.new_date = qDate.slice(0, 10);
+    form.value.status = "scheduled";
+  }
+  if (qTime && !form.value.new_time) {
+    form.value.new_time = qTime.slice(0, 5);
+  }
+};
+
 onMounted(() => {
   loadSelectOptions();
+  applyPrefill();
   loadData();
 });
 </script>
@@ -261,12 +302,24 @@ onMounted(() => {
               />
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-3">
               <AppDatePicker
                 id="makeup-new-date"
                 v-model="form.new_date"
-                label="Nova Data Agendada"
+                :label="isScheduleRequired ? 'Nova Data Agendada *' : 'Nova Data Agendada'"
                 placeholder="DD/MM/AAAA"
+                :required="isScheduleRequired"
+              />
+            </div>
+
+            <div class="col-md-3">
+              <label class="form-label" for="makeup-new-time">
+                Horário da Reposição (24h) <span v-if="isScheduleRequired" class="text-danger">*</span>
+              </label>
+              <AppTimeInput
+                id="makeup-new-time"
+                v-model="form.new_time"
+                :required="isScheduleRequired"
               />
             </div>
           </div>

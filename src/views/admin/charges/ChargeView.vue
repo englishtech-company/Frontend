@@ -10,6 +10,8 @@ import {
 } from "vue-router";
 import ChargeFinancialSummary from "@/components/admin/ChargeFinancialSummary.vue";
 import { usePermissions } from "@/composables/usePermissions";
+import { notify } from "@/lib/actionNotification";
+import { fortalezaToday } from "@/lib/dueDashboardFormat";
 import {
   formatEnrollmentNumber,
   formatEnrollmentPlanLabel,
@@ -33,10 +35,18 @@ import type {
 import type {
   Charge,
 } from "@/lib/types";
+import {
+  buildChargeOverdueWhatsAppUrl,
+  CHARGE_WHATSAPP_MISSING_PHONE_TOOLTIP,
+  CHARGE_WHATSAPP_MISSING_PHONE_WARNING,
+  CHARGE_WHATSAPP_SEND_TOOLTIP,
+  isChargeOverdueForReminder,
+} from "@/lib/whatsapp";
 
 const route = useRoute();
 
 const {
+  canViewCharges,
   canUpdateCharges,
   canViewStudents,
 } = usePermissions();
@@ -89,18 +99,38 @@ const recurrenceLabel = computed(() => {
   return `${chargeSchedule.value.duration_months} cobranças programadas`;
 });
 
-function padDatePart(value: number): string {
-  return String(value).padStart(2, "0");
-}
+const reminderOptions = computed(() => ({
+  remainingAmount:
+    financialSummary.value?.total_due_amount ?? null,
+  referenceDate:
+    financialSummary.value?.reference_date ??
+    fortalezaToday(),
+}));
 
-function todayForApi(): string {
-  const today = new Date();
+const isOverdueReminderEligible = computed(() => {
+  if (!charge.value || !financialSummary.value) {
+    return false;
+  }
 
-  return [
-    today.getFullYear(),
-    padDatePart(today.getMonth() + 1),
-    padDatePart(today.getDate()),
-  ].join("-");
+  return isChargeOverdueForReminder(
+    charge.value,
+    reminderOptions.value
+  );
+});
+
+const overdueWhatsAppUrl = computed(() => {
+  if (!charge.value || !financialSummary.value) {
+    return null;
+  }
+
+  return buildChargeOverdueWhatsAppUrl(
+    charge.value,
+    reminderOptions.value
+  );
+});
+
+function notifyMissingWhatsApp() {
+  notify.warning(CHARGE_WHATSAPP_MISSING_PHONE_WARNING);
 }
 
 async function loadCharge() {
@@ -117,7 +147,7 @@ async function loadCharge() {
       financialSummary.value =
         await getChargeFinancialSummary(
           currentCharge.id,
-          todayForApi()
+          fortalezaToday()
         );
     } catch (exception) {
       financialSummaryError.value =
@@ -245,15 +275,48 @@ onMounted(loadCharge);
               <RouterLink
                 to="/charges"
                 class="btn btn-warning"
+                title="Voltar para cobranças"
                 aria-label="Voltar para cobranças"
               >
                 <i class="fa fa-arrow-left"></i>
               </RouterLink>
 
+              <template
+                v-if="
+                  canViewCharges &&
+                  isOverdueReminderEligible
+                "
+              >
+                <a
+                  v-if="overdueWhatsAppUrl"
+                  :href="overdueWhatsAppUrl"
+                  class="btn btn-success charge-view__wa-btn"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :title="CHARGE_WHATSAPP_SEND_TOOLTIP"
+                  :aria-label="`Enviar lembrete de atraso via WhatsApp para cobrança #${charge.id}`"
+                >
+                  <i class="fab fa-whatsapp"></i>
+                </a>
+
+                <button
+                  v-else
+                  type="button"
+                  class="btn btn-success charge-view__wa-btn charge-view__wa-missing"
+                  aria-disabled="true"
+                  :title="CHARGE_WHATSAPP_MISSING_PHONE_TOOLTIP"
+                  :aria-label="`Lembrete indisponível para cobrança #${charge.id}: ${CHARGE_WHATSAPP_MISSING_PHONE_TOOLTIP}`"
+                  @click="notifyMissingWhatsApp"
+                >
+                  <i class="fab fa-whatsapp"></i>
+                </button>
+              </template>
+
               <RouterLink
                 v-if="canUpdateCharges"
                 :to="`/charges/${charge.id}/edit`"
                 class="btn btn-primary"
+                title="Editar cobrança"
                 aria-label="Editar cobrança"
               >
                 <i class="fa fa-pencil"></i>
@@ -327,5 +390,20 @@ onMounted(loadCharge);
 .charge-view__icon {
   width: 100px;
   height: 100px;
+}
+
+.profile-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.charge-view__wa-btn {
+  color: #fff;
+}
+
+.charge-view__wa-missing {
+  opacity: 0.45;
 }
 </style>

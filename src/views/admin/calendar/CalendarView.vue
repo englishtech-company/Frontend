@@ -61,6 +61,7 @@ const {
   canViewGoogleCalendar,
   canUpdateGoogleCalendar,
   canViewStudents,
+  canViewTeacherSchedules,
 } = usePermissions();
 const { isDark: isDarkTheme } = useBodyThemeVersion();
 
@@ -230,6 +231,7 @@ async function refreshEvents(start: Date, end: Date) {
       teacherId: selectedTeacherId.value,
       studentId: selectedStudentId.value,
       googleConnected: googleStatus.value?.connected === true,
+      useConsolidated: canViewTeacherSchedules.value,
     });
 
     if (token !== refreshToken) {

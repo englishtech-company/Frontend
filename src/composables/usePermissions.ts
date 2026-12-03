@@ -77,6 +77,11 @@ export function usePermissions() {
         PERMISSIONS.teachers.view
       )
     ),
+    canViewTeacherSchedules: computed(() =>
+      auth.hasPermission(
+        PERMISSIONS.teacherSchedules.view
+      )
+    ),
     canCreateTeachers: computed(() =>
       auth.hasPermission(
         PERMISSIONS.teachers.create

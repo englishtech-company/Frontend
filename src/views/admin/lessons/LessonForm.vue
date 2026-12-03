@@ -19,6 +19,13 @@ import { notifySaved, notify } from "@/lib/actionNotification";
 import SingleSelect from "@/components/ui/SingleSelect.vue";
 import AppCombobox from "@/components/ui/AppCombobox.vue";
 import AppDatePicker from "@/components/ui/AppDatePicker.vue";
+import AppTimeInput from "@/components/ui/AppTimeInput.vue";
+
+const props = defineProps<{
+  presetTeacherId?: number | null;
+  presetDate?: string;
+  presetTime?: string;
+}>();
 
 const route = useRoute();
 const router = useRouter();
@@ -31,7 +38,10 @@ const studentId = computed(() => route.params.studentId ? Number(route.params.st
 
 const loading = ref(false);
 const submitting = ref(false);
-const error = ref(false);
+const errorMessage = ref("");
+
+const lessonDate = ref("");
+const lessonTime = ref("");
 
 const formData = ref<LessonPayload>({
   group_class_id: groupClassId.value ?? null,
@@ -107,21 +117,24 @@ const loadLesson = async () => {
   if (!isEdit.value || !lessonId.value) return;
 
   loading.value = true;
-  error.value = false;
+  errorMessage.value = "";
   try {
     const lesson = await getLesson(lessonId.value);
+    const rawDatetime = lesson.class_datetime ?? "";
+    lessonDate.value = rawDatetime ? rawDatetime.slice(0, 10) : "";
+    lessonTime.value = rawDatetime.length >= 16 ? rawDatetime.slice(11, 16) : "";
     formData.value = {
       group_class_id: lesson.group_class_id ?? null,
       student_id: lesson.student_id ?? null,
       teacher_id: lesson.teacher_id ?? 0,
-      class_datetime: lesson.class_datetime ? lesson.class_datetime.slice(0, 10) : "",
+      class_datetime: rawDatetime,
       topic: lesson.topic ?? "",
       status: lesson.status ?? "scheduled",
       observation: lesson.observation ?? "",
     };
   } catch (err) {
     console.error(err);
-    error.value = true;
+    errorMessage.value = err instanceof Error ? err.message : "Erro ao carregar os dados da aula.";
   } finally {
     loading.value = false;
   }
@@ -138,12 +151,19 @@ const submit = async () => {
     return;
   }
 
+  if (!lessonDate.value || !lessonTime.value) {
+    errorMessage.value = "Informe a data e o horário da aula.";
+    notify.error(errorMessage.value);
+    return;
+  }
+
   submitting.value = true;
-  error.value = false;
+  errorMessage.value = "";
 
   try {
     const payload: LessonPayload = {
       ...formData.value,
+      class_datetime: `${lessonDate.value} ${lessonTime.value}:00`,
       group_class_id: formData.value.group_class_id ? Number(formData.value.group_class_id) : null,
       student_id: formData.value.student_id ? Number(formData.value.student_id) : null,
       teacher_id: Number(formData.value.teacher_id),
@@ -173,15 +193,33 @@ const submit = async () => {
     router.push(backUrl.value);
   } catch (err) {
     console.error(err);
-    error.value = true;
-    notify.error("Erro ao salvar a aula.");
+    errorMessage.value = err instanceof Error ? err.message : "Erro ao salvar a aula.";
+    notify.error(errorMessage.value);
   } finally {
     submitting.value = false;
   }
 };
 
+const applyPrefill = () => {
+  if (isEdit.value) return;
+  const qTeacher = props.presetTeacherId ?? (route.query.teacher_id ? Number(route.query.teacher_id) : null);
+  const qDate = props.presetDate ?? (typeof route.query.date === "string" ? route.query.date : "");
+  const qTime = props.presetTime ?? (typeof route.query.time === "string" ? route.query.time : "");
+
+  if (qTeacher && Number.isFinite(qTeacher) && !formData.value.teacher_id) {
+    formData.value.teacher_id = qTeacher;
+  }
+  if (qDate && !lessonDate.value) {
+    lessonDate.value = qDate.slice(0, 10);
+  }
+  if (qTime && !lessonTime.value) {
+    lessonTime.value = qTime.slice(0, 5);
+  }
+};
+
 onMounted(async () => {
   await loadDependencies();
+  applyPrefill();
   await loadLesson();
 });
 </script>
@@ -195,8 +233,8 @@ onMounted(async () => {
       </RouterLink>
     </div>
 
-    <div v-if="error" class="alert alert-danger">
-      Ocorreu um erro ao processar sua solicitação.
+    <div v-if="errorMessage" class="alert alert-danger">
+      {{ errorMessage }}
     </div>
 
     <div class="card">
@@ -217,12 +255,21 @@ onMounted(async () => {
               />
             </div>
 
-            <div class="col-md-6">
+            <div class="col-md-3">
               <AppDatePicker
-                id="class_datetime"
-                v-model="formData.class_datetime"
+                id="class_date"
+                v-model="lessonDate"
                 label="Data da Aula *"
                 placeholder="DD/MM/AAAA"
+                required
+              />
+            </div>
+
+            <div class="col-md-3">
+              <label class="form-label" for="class_time">Horário (24h) <span class="text-danger">*</span></label>
+              <AppTimeInput
+                id="class_time"
+                v-model="lessonTime"
                 required
               />
             </div>

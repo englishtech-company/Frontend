@@ -17,6 +17,10 @@ import {
   type ListLessonsParams,
 } from "@/lib/lessons";
 import { listMakeupClasses } from "@/lib/makeupClasses";
+import {
+  listTeacherSchedules,
+  teacherScheduleToCalendarEvent,
+} from "@/lib/teacherSchedules";
 import type {
   ExperimentalClass,
   Lesson,
@@ -46,6 +50,7 @@ export type LoadCalendarEventsParams = {
   teacherId?: string | number | null;
   studentId?: string | number | null;
   googleConnected?: boolean;
+  useConsolidated?: boolean;
 };
 
 function addMinutes(isoDate: string, minutes = 60): string {
@@ -232,6 +237,19 @@ export async function loadCalendarEvents(
   const teacherId = normalizeOptionalId(params.teacherId);
   const studentId = normalizeOptionalId(params.studentId);
   const googleConnected = params.googleConnected === true;
+  const useConsolidated = params.useConsolidated === true;
+
+  if (useConsolidated && studentId === undefined) {
+    const consolidated = await listTeacherSchedules({
+      start: from,
+      end: to,
+      ...(teacherId !== undefined ? { teacherId } : {}),
+    });
+
+    return consolidated
+      .map(teacherScheduleToCalendarEvent)
+      .filter((event): event is CalendarMockEvent => event !== null);
+  }
 
   const lessonParams: ListLessonsParams = {
     limit: CALENDAR_PAGE_SIZE,

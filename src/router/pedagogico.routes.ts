@@ -232,7 +232,12 @@ export const pedagogicoRoutes: RouteRecordRaw[] = [
   {
     path: "/calendar",
     name: "Calendar",
-    component: () => import("../views/admin/calendar/CalendarView.vue"),
+    component: () =>
+      import("../views/admin/teacher-schedules/TeacherScheduleView.vue"),
     meta: { layout3: "layout3", permission: PERMISSIONS.lessons.view },
+  },
+  {
+    path: "/teacher-schedules",
+    redirect: "/calendar",
   },
 ];
