@@ -15,6 +15,7 @@ import type {
   EventClickArg,
   EventInput,
 } from "@fullcalendar/core";
+import GoogleCalendarAccount from "@/components/admin/calendar/GoogleCalendarAccount.vue";
 import FilterField from "@/components/ui/FilterField.vue";
 import FilterPanel from "@/components/ui/FilterPanel.vue";
 import MultiSelect from "@/components/ui/MultiSelect.vue";
@@ -388,6 +389,12 @@ async function fetchSchedules(start: string, end: string) {
   }
 }
 
+function refreshSchedules() {
+  if (currentRange.value) {
+    void fetchSchedules(currentRange.value.start, currentRange.value.end);
+  }
+}
+
 function toggleTeacherBadge(value: string | number) {
   const strVal = String(value);
   const exists = selectedTeacherIds.value.some((item) => String(item) === strVal);
@@ -502,40 +509,39 @@ onMounted(async () => {
           <span v-if="loading" class="spinner-border spinner-border-sm text-primary ms-2"></span>
         </div>
 
-        <div class="btn-group btn-group-sm" role="group" aria-label="Modo de visualização">
-          <button
-            type="button"
-            class="btn"
-            :class="currentView === 'timeGridDay' ? 'btn-primary' : 'btn-outline-primary'"
-            @click="changeView('timeGridDay')"
-          >
-            Dia
-          </button>
-          <button
-            type="button"
-            class="btn"
-            :class="currentView === 'timeGridWeek' ? 'btn-primary' : 'btn-outline-primary'"
-            @click="changeView('timeGridWeek')"
-          >
-            Semana
-          </button>
-          <button
-            type="button"
-            class="btn"
-            :class="currentView === 'dayGridMonth' ? 'btn-primary' : 'btn-outline-primary'"
-            @click="changeView('dayGridMonth')"
-          >
-            Mês
-          </button>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <GoogleCalendarAccount :range="currentRange" @changed="refreshSchedules" />
+
+          <div class="btn-group btn-group-sm" role="group" aria-label="Modo de visualização">
+            <button
+              type="button"
+              class="btn"
+              :class="currentView === 'timeGridDay' ? 'btn-primary' : 'btn-outline-primary'"
+              @click="changeView('timeGridDay')"
+            >
+              Dia
+            </button>
+            <button
+              type="button"
+              class="btn"
+              :class="currentView === 'timeGridWeek' ? 'btn-primary' : 'btn-outline-primary'"
+              @click="changeView('timeGridWeek')"
+            >
+              Semana
+            </button>
+            <button
+              type="button"
+              class="btn"
+              :class="currentView === 'dayGridMonth' ? 'btn-primary' : 'btn-outline-primary'"
+              @click="changeView('dayGridMonth')"
+            >
+              Mês
+            </button>
+          </div>
         </div>
       </div>
 
-      <div class="card-body">
-        <p v-if="canCreateExperimentalClasses" class="small text-muted mb-2">
-          <i class="la la-info-circle me-1"></i>
-          Clique em um horário livre para agendar uma aula experimental já pré-preenchida.
-        </p>
-
+      <div class="card-body pt-2">
         <FullCalendar ref="calendarRef" :options="calendarOptions">
           <template #eventContent="arg">
             <div class="ts-fc-content">
