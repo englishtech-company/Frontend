@@ -138,21 +138,5 @@ export function useFilteredMenu() {
     return null;
   });
 
-  /**
-   * canAccessSettings — true if the user can see the gear icon in the header.
-   * Requires at least ONE of the four configurações module permissions.
-   */
-  const canAccessSettings = computed(() =>
-    canAny(
-      [
-        "users.view" as PermissionName,
-        "roles.view" as PermissionName,
-        "permissions.view" as PermissionName,
-        "audits.view" as PermissionName,
-      ],
-      auth.hasPermission
-    )
-  );
-
-  return { menuEntries, openGroupKey, canAccessSettings };
+  return { menuEntries, openGroupKey };
 }

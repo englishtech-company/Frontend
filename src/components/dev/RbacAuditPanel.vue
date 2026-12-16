@@ -14,7 +14,7 @@ import { useFilteredMenu } from "@/layouts/useFilteredMenu";
 const route = useRoute();
 const router = useRouter();
 const { activePersonaKey, activePersona, emulate, resetEmulation, personaCanRoute } = useRoleEmulator();
-const { menuEntries, canAccessSettings } = useFilteredMenu();
+const { menuEntries } = useFilteredMenu();
 
 const isCollapsed = ref(true);
 
@@ -82,15 +82,6 @@ function handleSelectPersona(key: PersonaKey | "none") {
             :class="canCurrentPersonaAccessRoute ? 'text-success' : 'text-danger'"
           >
             {{ canCurrentPersonaAccessRoute ? '✅ Autorizado' : '❌ Não Autorizado' }}
-          </span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Acesso Configurações:</span>
-          <span
-            class="stat-badge"
-            :class="canAccessSettings ? 'text-success' : 'text-muted'"
-          >
-            {{ canAccessSettings ? '✅ Engrenagem Visível' : '🚫 Engrenagem Oculta' }}
           </span>
         </div>
       </div>

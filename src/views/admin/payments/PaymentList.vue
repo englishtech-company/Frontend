@@ -6,6 +6,7 @@ import {
   ref,
 } from "vue";
 import { RouterLink } from "vue-router";
+import FinancialStatusPanel from "@/components/admin/FinancialStatusPanel.vue";
 import StudentDocumentPreviewModal from "@/components/admin/StudentDocumentPreviewModal.vue";
 import StudentPaymentDetailsModal from "@/components/admin/StudentPaymentDetailsModal.vue";
 import FilterField from "@/components/ui/FilterField.vue";
@@ -29,7 +30,7 @@ import {
   getPaymentReceipt,
   listPayments,
 } from "@/lib/payments";
-import type { PaymentWithReceipt } from "@/lib/payments";
+import type { PaymentChargeView, PaymentWithReceipt } from "@/lib/payments";
 import type { StudentDocument } from "@/lib/types";
 import { usePaymentConfirmationStore } from "@/stores/paymentConfirmation";
 
@@ -79,15 +80,29 @@ const amountFilter = ref("");
 const paidAtFrom = ref("");
 const paidAtTo = ref("");
 const chargeStatusFilter = ref<string | number | null>(null);
+const chargeView = ref<PaymentChargeView>("follow-up");
+const chargeViews: { value: PaymentChargeView; label: string }[] = [
+  { value: "follow-up", label: "Em acompanhamento" },
+  { value: "paid", label: "Quitadas" },
+  { value: "all", label: "Histórico completo" },
+];
+let latestListRequest = 0;
 const hasReceiptFilter = ref<string | number | null>(null);
 
 const chargeStatusOptions: SelectOption[] = [
   { value: "open", label: "Aberta" },
   { value: "paid", label: "Paga" },
   { value: "partial", label: "Parcial" },
+  { value: "partial_overdue", label: "Parcial atrasada" },
   { value: "overdue", label: "Atrasada" },
   { value: "cancelled", label: "Cancelada" },
 ];
+
+const availableChargeStatuses = computed(() =>
+  chargeView.value === "follow-up"
+    ? chargeStatusOptions.filter((option) => ["partial", "partial_overdue", "overdue"].includes(String(option.value)))
+    : chargeStatusOptions
+);
 
 const hasReceiptOptions: SelectOption[] = [
   { value: "true", label: "Sim" },
@@ -240,6 +255,8 @@ function handlePaymentReversed(
       (payment) =>
         payment.id === reversedPayment.id
     ) ?? reversedPayment;
+
+  void loadPayments();
 }
 
 async function openReceiptPreview(
@@ -253,6 +270,7 @@ async function openReceiptPreview(
 }
 
 async function loadPayments() {
+  const request = ++latestListRequest;
   if (!canViewPayments.value) {
     error.value =
       "Você não tem permissão para listar pagamentos.";
@@ -266,6 +284,7 @@ async function loadPayments() {
   try {
     const result = await listPayments({
       page: page.value,
+      chargeView: chargeView.value,
       id: idFilter.value.trim() ? Number(idFilter.value) : undefined,
       studentName: studentNameFilter.value.trim() || undefined,
       chargeId: chargeIdFilter.value.trim()
@@ -285,17 +304,30 @@ async function loadPayments() {
             : undefined,
     });
 
+    if (request !== latestListRequest) return;
     payments.value = result.data;
     lastPage.value = result.last_page;
     total.value = result.total;
   } catch (exception) {
+    if (request !== latestListRequest) return;
+    payments.value = [];
+    lastPage.value = 1;
+    total.value = 0;
     error.value =
       exception instanceof Error
         ? exception.message
         : "Erro ao carregar pagamentos.";
   } finally {
-    loading.value = false;
+    if (request === latestListRequest) loading.value = false;
   }
+}
+
+function selectChargeView(view: PaymentChargeView) {
+  if (view === chargeView.value) return;
+  chargeView.value = view;
+  chargeStatusFilter.value = null;
+  total.value = 0;
+  handleFilter();
 }
 
 function handleFilter() {
@@ -362,6 +394,37 @@ onMounted(() => {
       </div>
     </div>
 
+    <div v-if="savedPayment" class="payment-confirmation">
+      <span class="payment-confirmation__icon" aria-hidden="true">
+        <i class="la la-check"></i>
+      </span>
+      <div class="payment-confirmation__content" role="status">
+        <p class="payment-confirmation__title">Pagamento registrado com sucesso.</p>
+        <p class="payment-confirmation__summary">
+          O pagamento de <strong>{{ formatCurrency(savedPayment.amount) }}</strong> foi registrado.
+          <template v-if="canViewCharges">
+            <template v-if="updatedBalance">
+              Saldo restante da cobrança <b>#{{ savedPayment.charge_id }}</b>:
+              <strong>{{ formatCurrency(updatedBalance.total_due_amount) }}</strong>
+              em {{ formatDate(updatedBalance.reference_date) }}.
+            </template>
+            <template v-else-if="balanceUnavailable">
+              Não foi possível consultar o saldo atualizado.
+            </template>
+            <template v-else>Consultando saldo atualizado…</template>
+          </template>
+        </p>
+      </div>
+      <RouterLink
+        v-if="canViewCharges"
+        :to="{ name: 'ChargeView', params: { id: savedPayment.charge_id } }"
+        class="btn btn-primary payment-confirmation__action"
+      >
+        Ver cobrança
+        <i class="la la-arrow-right" aria-hidden="true"></i>
+      </RouterLink>
+    </div>
+
     <div
       v-if="savedPayment"
       class="alert alert-success d-flex flex-wrap align-items-center justify-content-between gap-2"
@@ -395,6 +458,25 @@ onMounted(() => {
     >
       {{ error }}
     </div>
+
+    <FinancialStatusPanel
+      title="Status dos pagamentos"
+      :description="chargeView === 'follow-up'
+        ? 'Cobranças parciais primeiro, depois atrasadas. Pagamentos mais recentes no topo de cada grupo.'
+        : undefined"
+    >
+      <button
+        v-for="view in chargeViews"
+        :key="view.value"
+        type="button"
+        class="btn"
+        :class="chargeView === view.value ? 'btn-primary' : 'btn-outline-primary'"
+        :aria-pressed="chargeView === view.value"
+        @click="selectChargeView(view.value)"
+      >
+        {{ view.label }}
+      </button>
+    </FinancialStatusPanel>
 
     <FilterPanel
       :active-count="activeFilterCount"
@@ -472,12 +554,12 @@ onMounted(() => {
             />
           </FilterField>
         </div>
-        <div class="col-md-6 col-lg-3">
+        <div v-if="chargeView !== 'paid'" class="col-md-6 col-lg-3">
           <FilterField label="Status da cobrança" id="payment-filter-charge-status">
             <SingleSelect
               id="payment-filter-charge-status"
               v-model="chargeStatusFilter"
-              :options="chargeStatusOptions"
+              :options="availableChargeStatuses"
               placeholder="Todos os status"
               :searchable="false"
               aria-label="Filtrar pelo status da cobrança"
@@ -753,6 +835,91 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.payment-confirmation {
+  --confirmation-surface: var(--bs-white);
+  --confirmation-tint: var(--bs-success);
+  --confirmation-text: color-mix(in srgb, var(--bs-gray-900) 72%, var(--confirmation-tint));
+  --confirmation-emphasis: color-mix(in srgb, var(--bs-gray-900) 59%, var(--confirmation-tint));
+  --confirmation-border: color-mix(in srgb, var(--confirmation-tint) 33%, var(--confirmation-surface));
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem clamp(0.8rem, 1.5vw, 1.25rem);
+  margin-bottom: clamp(1rem, 2vw, 1.75rem);
+  padding: clamp(0.85rem, 2vw, 1.35rem);
+  border: 1px solid var(--confirmation-border);
+  border-radius: 0.9rem;
+  background: linear-gradient(
+    color-mix(in srgb, var(--confirmation-tint) 7%, var(--confirmation-surface)),
+    color-mix(in srgb, var(--confirmation-tint) 13%, var(--confirmation-surface))
+  );
+  color: var(--confirmation-text);
+  box-shadow: 0 0.45rem 0.85rem color-mix(in srgb, var(--confirmation-emphasis) 12%, transparent);
+}
+
+[data-theme-version="dark"] .payment-confirmation {
+  --confirmation-surface: var(--bs-gray-900);
+  --confirmation-text: var(--bs-gray-100);
+  --confirmation-emphasis: color-mix(in srgb, var(--confirmation-tint) 65%, var(--bs-white));
+}
+
+.payment-confirmation__icon {
+  display: grid;
+  place-items: center;
+  width: clamp(2.4rem, 4.3vw, 3.6rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--confirmation-tint) 25%, var(--confirmation-surface));
+  color: var(--confirmation-emphasis);
+  font-size: clamp(1.45rem, 3vw, 2.15rem);
+}
+
+.payment-confirmation__content {
+  padding-inline-start: clamp(0.65rem, 1.25vw, 1.15rem);
+  border-inline-start: 2px solid var(--confirmation-border);
+}
+
+.payment-confirmation__title,
+.payment-confirmation__summary {
+  margin: 0;
+}
+
+.payment-confirmation__title {
+  margin-bottom: 0.3rem;
+  color: var(--confirmation-emphasis);
+  font-size: clamp(1.05rem, 1.7vw, 1.45rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.payment-confirmation__summary {
+  font-size: clamp(0.86rem, 1.2vw, 1.05rem);
+}
+
+.payment-confirmation__summary strong {
+  color: var(--confirmation-emphasis);
+}
+
+.payment-confirmation__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 991.98px) {
+  .payment-confirmation {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .payment-confirmation__action {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
 .payment-list__header {
   display: flex;
   flex-wrap: wrap;

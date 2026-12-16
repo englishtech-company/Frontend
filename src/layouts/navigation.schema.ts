@@ -166,7 +166,6 @@ export const navigationSchema: NavEntry[] = [
     anyPermission: [
       PERMISSIONS.charges.view,
       PERMISSIONS.payments.view,
-      PERMISSIONS.financialAlerts.view,
     ],
     children: [
       {
@@ -184,11 +183,6 @@ export const navigationSchema: NavEntry[] = [
         label: "Pagamentos",
         to: "/payments",
         permission: PERMISSIONS.payments.view,
-      },
-      {
-        label: "Inadimplentes",
-        to: "/financial-alerts",
-        permission: PERMISSIONS.financialAlerts.view,
       },
     ],
   },

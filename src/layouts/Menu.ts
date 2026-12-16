@@ -135,11 +135,6 @@ const MenuItems = reactive<menuType[]>([
         to: "/payments",
         permission: PERMISSIONS.payments.view,
       },
-      {
-        menu: "Inadimplentes",
-        to: "/financial-alerts",
-        permission: PERMISSIONS.financialAlerts.view,
-      },
     ],
   },
   {

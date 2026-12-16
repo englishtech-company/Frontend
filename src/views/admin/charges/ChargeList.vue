@@ -3,13 +3,13 @@ import {
   computed,
   onMounted,
   ref,
+  watch,
 } from "vue";
-import { RouterLink } from "vue-router";
-import SingleSelect from "@/components/ui/SingleSelect.vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import FinancialStatusPanel from "@/components/admin/FinancialStatusPanel.vue";
 import FilterField from "@/components/ui/FilterField.vue";
 import FilterPanel from "@/components/ui/FilterPanel.vue";
 import ListPagination from "@/components/ui/ListPagination.vue";
-import type { SelectOption } from "@/components/ui/select.types";
 import { usePermissions } from "@/composables/usePermissions";
 import { confirmDelete } from "@/lib/confirm";
 import {
@@ -22,7 +22,9 @@ import {
   listCharges,
 } from "@/lib/charges";
 import type {
+  ChargeListGroup,
   ChargeWithCurrentBalance,
+  ListChargesParams,
 } from "@/lib/charges";
 import {
   formatEnrollmentNumber,
@@ -68,15 +70,29 @@ const enrollmentIdFilter = ref("");
 const expectedAmountFilter = ref("");
 const dueDateFrom = ref("");
 const dueDateTo = ref("");
-const statusFilter = ref<string | number | null>(null);
-
-const statusOptions: SelectOption[] = [
-  { value: "open", label: "Aberta" },
-  { value: "paid", label: "Paga" },
-  { value: "partial", label: "Parcial" },
-  { value: "overdue", label: "Atrasada" },
-  { value: "cancelled", label: "Cancelada" },
+const route = useRoute();
+const router = useRouter();
+const onlyInactiveStudents = ref(false);
+const groups: { value: ChargeListGroup; label: string }[] = [
+  { value: "overdue", label: "Vencidas" },
+  { value: "current", label: "Em dia" },
+  { value: "paid", label: "Pagas" },
+  { value: "cancelled", label: "Canceladas" },
 ];
+const chargeGroup = computed(() =>
+  groups.find(({ value }) => value === route.query.group)?.value ?? "overdue"
+);
+let latestListRequest = 0;
+
+function displayedStatus(status: ChargeStatus): ChargeStatus {
+  if (chargeGroup.value === "overdue") {
+    return status === "partial" || status === "partial_overdue" ? "partial_overdue" : "overdue";
+  }
+  if (chargeGroup.value === "current") {
+    return status === "partial" || status === "partial_overdue" ? "partial" : "open";
+  }
+  return status;
+}
 
 const activeFilterCount = computed(() =>
   countActiveFilters([
@@ -86,7 +102,6 @@ const activeFilterCount = computed(() =>
     expectedAmountFilter.value,
     dueDateFrom.value,
     dueDateTo.value,
-    statusFilter.value,
   ])
 );
 
@@ -105,7 +120,7 @@ function applyChargeResult(
   total.value = result.total;
 }
 
-function currentListParams() {
+function currentListParams(): ListChargesParams {
   return {
     page: page.value,
     id: idFilter.value.trim() ? Number(idFilter.value) : undefined,
@@ -116,13 +131,13 @@ function currentListParams() {
     expectedAmount: expectedAmountFilter.value.trim() || undefined,
     dueDateFrom: dueDateFrom.value || undefined,
     dueDateTo: dueDateTo.value || undefined,
-    status: statusFilter.value
-      ? (String(statusFilter.value) as ChargeStatus)
-      : undefined,
+    group: chargeGroup.value,
+    studentScope: onlyInactiveStudents.value ? "inactive" : "exclude-inactive",
   };
 }
 
 async function loadCharges() {
+  const request = ++latestListRequest;
   if (!canViewCharges.value) {
     error.value =
       "Você não tem permissão para listar cobranças.";
@@ -138,15 +153,32 @@ async function loadCharges() {
       currentListParams()
     );
 
-    applyChargeResult(result);
+    if (request === latestListRequest) {
+      applyChargeResult(result);
+    }
   } catch (exception) {
+    if (request !== latestListRequest) return;
+    charges.value = [];
+    total.value = 0;
+    lastPage.value = 1;
     error.value =
       exception instanceof Error
         ? exception.message
         : "Erro ao carregar cobranças.";
   } finally {
-    loading.value = false;
+    if (request === latestListRequest) loading.value = false;
   }
+}
+
+function selectGroup(group: ChargeListGroup) {
+  if (chargeGroup.value === group) return;
+  void router.replace({ query: { ...route.query, group: group === "overdue" ? undefined : group } });
+}
+
+function toggleInactiveStudents() {
+  onlyInactiveStudents.value = !onlyInactiveStudents.value;
+  total.value = 0;
+  handleFilter();
 }
 
 function handleFilter() {
@@ -161,7 +193,6 @@ function clearFilters() {
   expectedAmountFilter.value = "";
   dueDateFrom.value = "";
   dueDateTo.value = "";
-  statusFilter.value = null;
   page.value = 1;
   loadCharges();
 }
@@ -228,6 +259,11 @@ function notifyMissingWhatsApp() {
   notify.warning(CHARGE_WHATSAPP_MISSING_PHONE_WARNING);
 }
 
+watch(chargeGroup, () => {
+  total.value = 0;
+  handleFilter();
+});
+
 onMounted(loadCharges);
 </script>
 
@@ -264,6 +300,34 @@ onMounted(loadCharges);
     >
       {{ error }}
     </div>
+
+    <FinancialStatusPanel title="Situação das cobranças" divided-heading>
+      <button
+        v-for="group in groups"
+        :key="group.value"
+        type="button"
+        class="btn"
+        :class="chargeGroup === group.value ? 'btn-primary' : 'btn-outline-primary'"
+        :aria-pressed="chargeGroup === group.value"
+        @click="selectGroup(group.value)"
+      >
+        {{ group.label }}
+      </button>
+
+      <template #secondary>
+        <span v-if="onlyInactiveStudents" role="status">
+          Exibindo cobranças de alunos inativos
+        </span>
+        <button
+          type="button"
+          class="btn btn-outline-secondary charge-list__inactive-button"
+          @click="toggleInactiveStudents"
+        >
+          <i :class="onlyInactiveStudents ? 'la la-arrow-left' : 'la la-user-friends'" aria-hidden="true"></i>
+          {{ onlyInactiveStudents ? "Voltar à lista principal" : "Ver cobranças de inativos" }}
+        </button>
+      </template>
+    </FinancialStatusPanel>
 
     <FilterPanel
       :active-count="activeFilterCount"
@@ -338,18 +402,6 @@ onMounted(loadCharges);
               v-model="dueDateTo"
               type="date"
               class="form-control"
-            />
-          </FilterField>
-        </div>
-        <div class="col-md-6 col-lg-3">
-          <FilterField label="Status" id="charge-filter-status">
-            <SingleSelect
-              id="charge-filter-status"
-              v-model="statusFilter"
-              :options="statusOptions"
-              placeholder="Todos os status"
-              :searchable="false"
-              aria-label="Filtrar pelo status"
             />
           </FilterField>
         </div>
@@ -506,12 +558,12 @@ onMounted(loadCharges);
                       <span
                         class="badge"
                         :class="
-                          formatChargeStatus(charge.status)
+                          formatChargeStatus(displayedStatus(charge.status))
                             .class
                         "
                       >
                         {{
-                          formatChargeStatus(charge.status)
+                          formatChargeStatus(displayedStatus(charge.status))
                             .label
                         }}
                       </span>
@@ -599,6 +651,24 @@ onMounted(loadCharges);
 </template>
 
 <style scoped>
+.charge-list__inactive-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  color: color-mix(in srgb, var(--secondary) 63%, var(--bs-gray-900));
+  white-space: normal;
+}
+
+[data-theme-version="dark"] .charge-list__inactive-button {
+  color: var(--secondary);
+}
+
+.charge-list__inactive-button:hover,
+.charge-list__inactive-button:active {
+  color: var(--bs-gray-900);
+}
+
 .charge-list__header {
   display: flex;
   flex-wrap: wrap;

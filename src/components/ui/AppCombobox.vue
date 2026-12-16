@@ -14,6 +14,8 @@ const props = withDefaults(
     readonly?: boolean;
     required?: boolean;
     clearable?: boolean;
+    remoteSearch?: boolean;
+    loading?: boolean;
     id?: string;
     name?: string;
   }>(),
@@ -31,6 +33,7 @@ const emit = defineEmits<{
   "update:modelValue": [value: string | number | null];
   change: [value: string | number | null];
   select: [option: SelectOption | null];
+  search: [value: string];
   focus: [event: FocusEvent];
   blur: [event: FocusEvent];
 }>();
@@ -61,6 +64,7 @@ const selectedOption = computed(() =>
 );
 
 const filteredOptions = computed(() => {
+  if (props.remoteSearch) return props.options;
   const term = removeAccents(searchQuery.value.trim());
   if (!term) return props.options;
 
@@ -127,6 +131,7 @@ function clearSelection(event?: Event) {
   emit("change", null);
   emit("select", null);
   searchQuery.value = "";
+  if (props.remoteSearch) emit("search", "");
   if (isOpen.value) {
     highlightedIndex.value = 0;
   }
@@ -164,6 +169,14 @@ function moveHighlight(step: number) {
 function onInput(event: Event) {
   const target = event.target as HTMLInputElement;
   searchQuery.value = target.value;
+  if (props.remoteSearch) {
+    if (props.modelValue !== null) {
+      emit("update:modelValue", null);
+      emit("change", null);
+      emit("select", null);
+    }
+    emit("search", target.value);
+  }
   if (!isOpen.value) {
     isOpen.value = true;
   }
@@ -365,7 +378,10 @@ defineExpose({
         role="listbox"
         :aria-label="label || 'Opções'"
       >
-        <div v-if="filteredOptions.length === 0" class="app-combobox__empty" role="status">
+        <div v-if="loading" class="app-combobox__empty" role="status">
+          Buscando opções…
+        </div>
+        <div v-else-if="filteredOptions.length === 0" class="app-combobox__empty" role="status">
           Nenhuma opção encontrada
         </div>
 
