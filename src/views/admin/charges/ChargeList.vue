@@ -18,6 +18,7 @@ import {
 } from "@/lib/actionNotification";
 import { countActiveFilters } from "@/lib/filters/query";
 import {
+  chargeDeletionMessage,
   deleteCharge,
   listCharges,
 } from "@/lib/charges";
@@ -223,8 +224,7 @@ async function removeCharge(charge: Charge) {
   const confirmed = await confirmDelete({
     entityLabel: "cobrança",
     itemName: `#${charge.id} - ${studentName}`,
-    message:
-      "Deseja remover esta cobrança? Cobranças que possuem pagamentos não podem ser excluídas.",
+    message: chargeDeletionMessage(charge),
   });
 
   if (!confirmed) {
