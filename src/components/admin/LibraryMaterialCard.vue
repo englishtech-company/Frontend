@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import LibraryMaterialPreviewModal from "@/components/admin/LibraryMaterialPreviewModal.vue";
 import { useLibraryMaterialPreview } from "@/composables/useLibraryMaterialPreview";
@@ -16,17 +16,11 @@ const props = withDefaults(
   defineProps<{
     material: LibraryMaterial;
     showCategory?: boolean;
-    showStudentCount?: boolean;
-    accessLabel?: string | null;
-    canAssign?: boolean;
     canEdit?: boolean;
     canDelete?: boolean;
   }>(),
   {
     showCategory: true,
-    showStudentCount: true,
-    accessLabel: null,
-    canAssign: false,
     canEdit: false,
     canDelete: false,
   }
@@ -34,25 +28,58 @@ const props = withDefaults(
 
 defineEmits<{
   download: [];
-  assign: [];
   delete: [];
 }>();
 
+const VIRTUAL_HTML_WIDTH = 1280;
+const PREVIEW_HEIGHT = 168;
+
 const previewOpen = ref(false);
+const previewBoxRef = ref<HTMLElement | null>(null);
+const previewWidth = ref(280);
+let resizeObserver: ResizeObserver | null = null;
 
 const kind = computed(() => getLibraryFileKind(props.material));
 const category = computed(() => getLibraryMaterialCategory(props.material));
-const studentCount = computed(
-  () => props.material.students_count ?? props.material.students?.length ?? 0
-);
 
 const {
   previewSrc,
+  previewHtml,
   loading: previewLoading,
   failed: previewFailed,
   rootRef,
   isPreviewable,
 } = useLibraryMaterialPreview(() => props.material);
+
+const hasVisualPreview = computed(() =>
+  Boolean(previewSrc.value || previewHtml.value)
+);
+
+const previewScale = computed(() => previewWidth.value / VIRTUAL_HTML_WIDTH);
+const virtualHtmlHeight = computed(() =>
+  Math.ceil(PREVIEW_HEIGHT / previewScale.value)
+);
+
+onMounted(() => {
+  if (previewBoxRef.value && previewBoxRef.value.clientWidth > 0) {
+    previewWidth.value = previewBoxRef.value.clientWidth;
+  }
+
+  if (typeof ResizeObserver !== "undefined" && previewBoxRef.value) {
+    resizeObserver = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (width && width > 0) {
+        previewWidth.value = width;
+      }
+    });
+    resizeObserver.observe(previewBoxRef.value);
+  }
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+});
 
 function openPreview() {
   if (!isPreviewable()) {
@@ -66,14 +93,21 @@ function openPreview() {
 <template>
   <article ref="rootRef" class="library-file-card" :data-kind="kind">
     <button
+      ref="previewBoxRef"
       type="button"
       class="library-file-card__preview"
       :class="{
-        'has-thumbnail': Boolean(previewSrc),
+        'has-thumbnail': hasVisualPreview,
         'is-loading': previewLoading,
       }"
       :disabled="!isPreviewable()"
-      :title="isPreviewable() ? 'Visualizar material' : undefined"
+      :title="
+        kind === 'html'
+          ? 'Executar material interativo'
+          : isPreviewable()
+            ? 'Visualizar material'
+            : undefined
+      "
       @click="openPreview"
     >
       <img
@@ -82,6 +116,25 @@ function openPreview() {
         :alt="`Pré-visualização de ${material.title}`"
         class="library-file-card__thumbnail"
       />
+
+      <div
+        v-else-if="previewHtml"
+        class="library-file-card__html-viewport"
+        aria-hidden="true"
+      >
+        <iframe
+          sandbox="allow-scripts"
+          :srcdoc="previewHtml"
+          :title="`Pré-visualização de ${material.title}`"
+          tabindex="-1"
+          class="library-file-card__html-frame"
+          :style="{
+            width: `${VIRTUAL_HTML_WIDTH}px`,
+            height: `${virtualHtmlHeight}px`,
+            transform: `scale(${previewScale})`,
+          }"
+        ></iframe>
+      </div>
 
       <div
         v-else-if="previewLoading"
@@ -103,6 +156,12 @@ function openPreview() {
       >
         PDF
       </span>
+      <span
+        v-else-if="previewHtml && kind === 'html'"
+        class="library-file-card__preview-badge is-html"
+      >
+        HTML
+      </span>
     </button>
 
     <div class="library-file-card__body">
@@ -113,24 +172,13 @@ function openPreview() {
         {{ material.description }}
       </p>
 
-      <div class="library-file-card__meta">
+      <div v-if="showCategory && category" class="library-file-card__meta">
         <RouterLink
-          v-if="showCategory && category"
-          :to="`/library/categories/${category.id}`"
+          :to="{ path: '/library/materials', query: { folder: String(category.id) } }"
           class="library-file-card__badge"
         >
           {{ category.name }}
         </RouterLink>
-        <span v-if="accessLabel" class="library-file-card__badge is-access">
-          {{ accessLabel }}
-        </span>
-        <span
-          v-if="showStudentCount"
-          class="library-file-card__badge is-muted"
-        >
-          {{ studentCount }}
-          {{ studentCount === 1 ? "aluno" : "alunos" }}
-        </span>
       </div>
 
       <p class="library-file-card__file" :title="material.original_name">
@@ -141,21 +189,22 @@ function openPreview() {
 
     <div class="library-file-card__actions">
       <button
+        v-if="kind === 'html'"
+        type="button"
+        class="btn btn-xs sharp btn-success"
+        title="Executar material interativo"
+        aria-label="Executar material interativo"
+        @click="openPreview"
+      >
+        <i class="la la-play"></i>
+      </button>
+      <button
         type="button"
         class="btn btn-xs sharp btn-info"
         title="Baixar"
         @click="$emit('download')"
       >
         <i class="la la-download"></i>
-      </button>
-      <button
-        v-if="canAssign"
-        type="button"
-        class="btn btn-xs sharp btn-success"
-        title="Atribuir material aos alunos"
-        @click="$emit('assign')"
-      >
-        <i class="la la-user-plus"></i>
       </button>
       <RouterLink
         v-if="canEdit"
@@ -229,6 +278,10 @@ function openPreview() {
   background: #c0392b;
 }
 
+.library-file-card[data-kind="html"] .library-file-card__preview:not(.has-thumbnail):not(.is-loading) {
+  background: linear-gradient(135deg, #0f766e, #0d9488);
+}
+
 .library-file-card[data-kind="image"] .library-file-card__preview:not(.has-thumbnail):not(.is-loading) {
   background: #8e44ad;
 }
@@ -267,6 +320,25 @@ function openPreview() {
   height: 168px;
   object-fit: cover;
   object-position: top center;
+  background: #fff;
+}
+
+.library-file-card__html-viewport {
+  position: relative;
+  width: 100%;
+  height: 168px;
+  overflow: hidden;
+  background: #fff;
+  pointer-events: none;
+}
+
+.library-file-card__html-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  transform-origin: top left;
+  pointer-events: none;
   background: #fff;
 }
 
@@ -310,6 +382,10 @@ function openPreview() {
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.04em;
+}
+
+.library-file-card__preview-badge.is-html {
+  background: rgba(15, 118, 110, 0.92);
 }
 
 .library-file-card__body {
