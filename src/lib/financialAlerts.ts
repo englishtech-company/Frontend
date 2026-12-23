@@ -34,3 +34,22 @@ export function markFinancialBellSeen(
     signal,
   });
 }
+
+export type PlanEndingAlert = {
+  id: number;
+  charge_id: number;
+  student_name: string | null;
+  due_date: string;
+  duration_months: number;
+  installments: number;
+};
+
+type PlanEndingsResponse = { plan_endings: PlanEndingAlert[] };
+
+export async function listPlanEndings(): Promise<PlanEndingAlert[]> {
+  return (await api<PlanEndingsResponse>("/financial-alerts/plan-endings")).plan_endings;
+}
+
+export async function resolvePlanEnding(id: number): Promise<PlanEndingAlert[]> {
+  return (await api<PlanEndingsResponse>(`/financial-alerts/${id}/resolve`, { method: "POST" })).plan_endings;
+}

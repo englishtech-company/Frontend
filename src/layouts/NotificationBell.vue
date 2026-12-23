@@ -5,10 +5,14 @@ import { usePermissions } from "@/composables/usePermissions";
 import type { ApiError } from "@/lib/api";
 import {
   getFinancialBellSummary,
+  listPlanEndings,
   markFinancialBellSeen,
+  resolvePlanEnding,
   type FinancialBellAlert,
   type FinancialBellSummary,
+  type PlanEndingAlert,
 } from "@/lib/financialAlerts";
+import { formatDate } from "@/lib/finance/format";
 import { formatLinkTagLabel } from "@/lib/linkTag";
 import {
   listNotifications,
@@ -38,10 +42,16 @@ const financialCount = computed(() =>
 const financialUnread = computed(() =>
   canViewFinancialAlerts.value ? financialAlerts.value?.unread_count ?? 0 : 0
 );
-const badgeCount = computed(() => unreadCount.value + financialUnread.value);
+const planEndings = ref<PlanEndingAlert[]>([]);
+const planEndingError = ref("");
+const handlingPlanEnding = ref(false);
+let planEndingRequest = 0;
+const badgeCount = computed(() =>
+  unreadCount.value + financialUnread.value + planEndings.value.length
+);
 const bellLabel = computed(() =>
   badgeCount.value
-    ? `Notificações: ${unreadCount.value} não lidas e ${financialUnread.value} avisos de inadimplência novos`
+    ? `Notificações: ${unreadCount.value} não lidas, ${financialUnread.value} avisos de inadimplência novos e ${planEndings.value.length} planos terminando`
     : "Notificações"
 );
 
@@ -145,13 +155,55 @@ async function loadFinancialAlerts(
   }
 }
 
+const PLAN_NAMES: Record<number, string> = { 3: "trimestral", 6: "semestral" };
+
+function planEndingLabel(alert: PlanEndingAlert): string {
+  const plan = PLAN_NAMES[alert.duration_months] ?? `de ${alert.duration_months} meses`;
+
+  return `Última parcela (${alert.installments} de ${alert.installments}) do plano ${plan}`;
+}
+
+async function loadPlanEndings() {
+  if (!canViewFinancialAlerts.value || handlingPlanEnding.value) return;
+
+  const request = ++planEndingRequest;
+
+  try {
+    const alerts = await listPlanEndings();
+    if (request === planEndingRequest) planEndings.value = alerts;
+  } catch {
+    // O sino não deve quebrar o restante do header se a API falhar.
+  }
+}
+
+async function handlePlanEnding(id: number) {
+  if (handlingPlanEnding.value) return;
+
+  const request = ++planEndingRequest;
+  handlingPlanEnding.value = true;
+  planEndingError.value = "";
+
+  try {
+    const alerts = await resolvePlanEnding(id);
+    if (request === planEndingRequest) planEndings.value = alerts;
+  } catch {
+    if (request === planEndingRequest) {
+      planEndingError.value = "Não foi possível marcar como tratado. Tente novamente.";
+    }
+  } finally {
+    handlingPlanEnding.value = false;
+  }
+}
+
 function refreshBell() {
   if (!loading.value) void loadInbox();
   void loadFinancialAlerts();
+  void loadPlanEndings();
 }
 
 function onBellShown() {
   if (!loading.value) void loadInbox();
+  void loadPlanEndings();
   return loadFinancialAlerts(1, "all");
 }
 
@@ -167,7 +219,11 @@ function dismissFinancialAlerts(alertId?: number) {
 watch(canViewFinancialAlerts, (allowed) => {
   if (allowed) {
     void loadFinancialAlerts();
+    void loadPlanEndings();
   } else {
+    planEndingRequest++;
+    planEndings.value = [];
+    planEndingError.value = "";
     financialRequest?.abort();
     financialRequest = null;
     loadingFinancial.value = false;
@@ -373,6 +429,57 @@ onBeforeUnmount(() => {
           </RouterLink>
         </section>
 
+        <section
+          v-if="planEndings.length"
+          class="notification-bell__financial"
+          aria-label="Planos terminando"
+        >
+          <h6 class="notification-bell__section-title">
+            <i class="la la-calendar-check" aria-hidden="true"></i>
+            Planos terminando
+          </h6>
+
+          <p v-if="planEndingError" class="notification-bell__dismiss-error" role="alert">
+            {{ planEndingError }}
+          </p>
+
+          <ul class="notification-bell__financial-list list-unstyled">
+            <li
+              v-for="alert in planEndings"
+              :key="alert.id"
+              class="notification-bell__financial-item"
+            >
+              <span class="notification-bell__card-icon" aria-hidden="true">
+                <i class="la la-calendar-check"></i>
+              </span>
+              <div class="notification-bell__card-body">
+                <strong class="notification-bell__card-title">
+                  {{ alert.student_name || `Cobrança #${alert.charge_id}` }}
+                </strong>
+                <span class="notification-bell__card-subtitle">
+                  {{ planEndingLabel(alert) }} · vencimento {{ formatDate(alert.due_date) }}
+                </span>
+                <span class="notification-bell__card-tag">Conversar sobre renovação</span>
+              </div>
+              <RouterLink
+                v-if="canViewCharges"
+                :to="{ name: 'ChargeView', params: { id: alert.charge_id } }"
+                class="btn btn-outline-primary btn-sm notification-bell__charge-link"
+              >
+                Ver cobrança
+              </RouterLink>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm notification-bell__handled"
+                :disabled="handlingPlanEnding"
+                @click.stop="handlePlanEnding(alert.id)"
+              >
+                Marcar como tratado
+              </button>
+            </li>
+          </ul>
+        </section>
+
         <div
           v-if="loading && notifications.length === 0"
           class="notification-bell__empty"
@@ -382,7 +489,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          v-else-if="notifications.length === 0 && !financialCount"
+          v-else-if="notifications.length === 0 && !financialCount && !planEndings.length"
           class="notification-bell__empty"
         >
           <i class="la la-bell notification-bell__empty-icon" aria-hidden="true"></i>
@@ -668,6 +775,10 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.notification-bell__handled {
+  margin-inline-start: auto;
+}
+
 .notification-bell__pagination {
   display: flex;
   align-items: center;
@@ -681,6 +792,7 @@ onBeforeUnmount(() => {
 }
 
 .notification-bell__pagination .btn,
+.notification-bell__handled,
 .notification-bell__charge-link {
   padding: 0.4rem 0.65rem;
   font-weight: 600;
