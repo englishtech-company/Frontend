@@ -189,6 +189,20 @@ export async function cancelChargeRecurrence(
   });
 }
 
+/** Confirmation text; the API is what actually ends the recurrence. */
+export function chargeDeletionMessage(
+  charge: Pick<Charge, "charge_schedule" | "relationships">
+): string {
+  const message =
+    "Deseja remover esta cobrança? Cobranças que possuem pagamentos não podem ser excluídas.";
+  const schedule =
+    charge.charge_schedule ?? charge.relationships?.charge_schedule;
+
+  return schedule?.status === "active"
+    ? `${message} Ela faz parte de uma recorrência mensal: as próximas continuarão sendo geradas. Se esta for a única cobrança restante, a recorrência será encerrada.`
+    : message;
+}
+
 export async function deleteCharge(
   id: number
 ): Promise<void> {
