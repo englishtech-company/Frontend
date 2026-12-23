@@ -1,24 +1,22 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import LibraryAssignModal from "@/components/admin/LibraryAssignModal.vue";
 import LibraryMaterialCard from "@/components/admin/LibraryMaterialCard.vue";
 import FilterField from "@/components/ui/FilterField.vue";
 import FilterPanel from "@/components/ui/FilterPanel.vue";
 import ListPagination from "@/components/ui/ListPagination.vue";
-import type { SelectOption } from "@/components/ui/select.types";
 import { usePermissions } from "@/composables/usePermissions";
-import { notify, notifyRemoved, notifySaved } from "@/lib/actionNotification";
+import { notify, notifyRemoved } from "@/lib/actionNotification";
 import { countActiveFilters } from "@/lib/filters/query";
 import {
+  LIBRARY_MATERIALS_PER_PAGE,
+  deleteLibraryCategory,
   deleteLibraryMaterial,
   downloadLibraryMaterial,
-  getLibraryMaterial,
+  getLibraryCategory,
   getLibraryMaterialPlucks,
-  getLibraryMaterialStudents,
   listLibraryCategories,
   listLibraryMaterials,
-  updateLibraryMaterial,
 } from "@/lib/library";
 import type { LibraryCategory, LibraryMaterial } from "@/lib/types";
 
@@ -27,6 +25,10 @@ const {
   canCreateLibraryMaterials,
   canUpdateLibraryMaterials,
   canDeleteLibraryMaterials,
+  canViewLibraryCategories,
+  canCreateLibraryCategories,
+  canUpdateLibraryCategories,
+  canDeleteLibraryCategories,
 } = usePermissions();
 
 const route = useRoute();
@@ -34,6 +36,7 @@ const router = useRouter();
 
 const materials = ref<LibraryMaterial[]>([]);
 const folders = ref<LibraryCategory[]>([]);
+const currentFolder = ref<LibraryCategory | null>(null);
 const loading = ref(true);
 const error = ref("");
 const page = ref(1);
@@ -41,12 +44,6 @@ const lastPage = ref(1);
 const total = ref(0);
 const titleFilter = ref("");
 const categoryNames = ref<Record<string, string>>({});
-const studentOptions = ref<SelectOption[]>([]);
-
-const assigning = ref<LibraryMaterial | null>(null);
-const assignedStudentIds = ref<(string | number)[]>([]);
-const assignSaving = ref(false);
-const assignError = ref("");
 
 const folderId = computed(() => {
   const raw = route.query.folder;
@@ -55,11 +52,17 @@ const folderId = computed(() => {
 });
 
 const folderName = computed(() =>
-  folderId.value ? (categoryNames.value[String(folderId.value)] ?? "Pasta") : ""
+  folderId.value
+    ? (currentFolder.value?.name ?? categoryNames.value[String(folderId.value)] ?? "Pasta")
+    : ""
 );
 
 // Na raiz, a busca por título lista arquivos de todas as pastas.
 const showFolders = computed(() => !folderId.value && !titleFilter.value.trim());
+
+const showFolderActions = computed(
+  () => canUpdateLibraryCategories.value || canDeleteLibraryCategories.value
+);
 
 const activeFilterCount = computed(() => countActiveFilters([titleFilter.value]));
 
@@ -69,13 +72,34 @@ const newMaterialLink = computed(() =>
     : { path: "/library/materials/create" }
 );
 
+function formatStudentCount(count?: number): string {
+  const totalStudents = count ?? 0;
+  return `${totalStudents} ${totalStudents === 1 ? "aluno" : "alunos"}`;
+}
+
+function formatFileCount(count?: number): string {
+  const totalFiles = count ?? 0;
+  return `${totalFiles} ${totalFiles === 1 ? "arquivo" : "arquivos"}`;
+}
+
 async function loadOptions() {
+  if (!canViewLibraryMaterials.value) return;
   const plucks = await getLibraryMaterialPlucks();
   categoryNames.value = plucks.categories;
-  studentOptions.value = Object.entries(plucks.students).map(([value, label]) => ({
-    value: Number(value),
-    label,
-  }));
+}
+
+async function loadCurrentFolderDetail() {
+  if (!folderId.value || !canViewLibraryCategories.value) {
+    currentFolder.value = null;
+    return;
+  }
+
+  try {
+    currentFolder.value = await getLibraryCategory(folderId.value);
+    categoryNames.value[String(currentFolder.value.id)] = currentFolder.value.name;
+  } catch {
+    currentFolder.value = null;
+  }
 }
 
 async function loadList() {
@@ -90,19 +114,32 @@ async function loadList() {
 
   try {
     if (showFolders.value) {
+      currentFolder.value = null;
       const result = await listLibraryCategories({ limit: 200 });
-      folders.value = result.data;
+      folders.value = [...result.data].sort((left, right) =>
+        left.name.localeCompare(right.name, "pt-BR", {
+          numeric: true,
+          sensitivity: "base",
+        })
+      );
+      for (const item of result.data) {
+        categoryNames.value[String(item.id)] = item.name;
+      }
       materials.value = [];
       total.value = result.total;
       lastPage.value = 1;
       return;
     }
 
-    const result = await listLibraryMaterials({
-      page: page.value,
-      title: titleFilter.value.trim() || undefined,
-      categoryId: folderId.value ?? undefined,
-    });
+    const [result] = await Promise.all([
+      listLibraryMaterials({
+        page: page.value,
+        limit: LIBRARY_MATERIALS_PER_PAGE,
+        title: titleFilter.value.trim() || undefined,
+        categoryId: folderId.value ?? undefined,
+      }),
+      loadCurrentFolderDetail(),
+    ]);
 
     materials.value = result.data;
     lastPage.value = result.last_page;
@@ -146,39 +183,16 @@ function goToPage(nextPage: number) {
   loadList();
 }
 
-async function openAssign(item: LibraryMaterial) {
-  assignError.value = "";
-  assigning.value = item;
+async function removeCategory(item: LibraryCategory) {
+  if (!canDeleteLibraryCategories.value) return;
+  if (!confirm(`Remover a pasta "${item.name}"?`)) return;
 
   try {
-    const detail = await getLibraryMaterial(item.id);
-    assignedStudentIds.value = getLibraryMaterialStudents(detail).map(
-      (student) => student.id
-    );
-  } catch (e) {
-    assignError.value =
-      e instanceof Error ? e.message : "Erro ao carregar alunos do material";
-  }
-}
-
-async function saveAssign() {
-  if (!assigning.value) return;
-
-  assignSaving.value = true;
-  assignError.value = "";
-
-  try {
-    await updateLibraryMaterial(assigning.value.id, {
-      student_ids: assignedStudentIds.value.map(Number),
-    });
-    notifySaved("Atribuição", true);
-    assigning.value = null;
+    await deleteLibraryCategory(item.id);
+    notifyRemoved("Pasta");
     await loadList();
   } catch (e) {
-    assignError.value =
-      e instanceof Error ? e.message : "Erro ao atribuir o material";
-  } finally {
-    assignSaving.value = false;
+    notify.error(e instanceof Error ? e.message : "Erro ao remover a pasta");
   }
 }
 
@@ -230,12 +244,13 @@ onMounted(async () => {
             <span class="library-breadcrumb__sep">/</span>
             <strong>{{ folderName }}</strong>
           </nav>
-          <p v-else class="mb-0">Cadastre arquivos e atribua a alunos ou categorias</p>
+          <p v-else class="mb-0">
+            Organize arquivos em pastas (Tiers) e vincule os alunos diretamente à pasta
+          </p>
         </div>
       </div>
       <div
-        v-if="canCreateLibraryMaterials || folderId"
-        class="col-sm-6 p-md-0 justify-content-sm-end mt-2 mt-sm-0 d-flex gap-2"
+        class="col-sm-6 p-md-0 justify-content-sm-end mt-2 mt-sm-0 d-flex flex-wrap gap-2 align-items-center"
       >
         <button
           v-if="folderId"
@@ -246,6 +261,15 @@ onMounted(async () => {
           <i class="la la-arrow-left me-1"></i>
           Voltar para as pastas
         </button>
+        <RouterLink
+          v-else-if="canCreateLibraryCategories"
+          to="/library/categories/create"
+          class="btn btn-outline-primary"
+        >
+          <i class="la la-folder-plus me-1"></i>
+          Nova pasta
+        </RouterLink>
+
         <RouterLink
           v-if="canCreateLibraryMaterials"
           :to="newMaterialLink"
@@ -281,10 +305,20 @@ onMounted(async () => {
     </FilterPanel>
 
     <div class="card">
-      <div class="card-header">
-        <h4 class="card-title mb-0">
-          {{ showFolders ? "Pastas" : folderName || "Materiais" }} ({{ total }})
-        </h4>
+      <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+          <h4 class="card-title mb-0">
+            {{ showFolders ? "Pastas" : folderName || "Materiais" }} ({{ total }})
+          </h4>
+          <span
+            v-if="folderId && currentFolder"
+            class="library-tier-students-pill"
+            title="Alunos vinculados a esta pasta (Tier)"
+          >
+            <i class="la la-users me-1" aria-hidden="true"></i>
+            {{ formatStudentCount(currentFolder.students_count) }}
+          </span>
+        </div>
       </div>
       <div class="card-body">
         <div v-if="loading" class="text-center py-4">Carregando...</div>
@@ -293,27 +327,65 @@ onMounted(async () => {
             Nenhuma pasta cadastrada
           </div>
           <div v-else class="library-folder-grid">
-            <button
+            <div
               v-for="folder in folders"
               :key="folder.id"
-              type="button"
+              role="button"
+              tabindex="0"
               class="library-folder"
               @click="openFolder(folder)"
+              @keydown.enter.self="openFolder(folder)"
+              @keydown.space.prevent.self="openFolder(folder)"
             >
-              <svg class="library-folder__icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"
-                />
-              </svg>
-              <span class="library-folder__text">
-                <span class="library-folder__name" :title="folder.name">{{ folder.name }}</span>
-                <span class="library-folder__meta">
-                  {{ folder.materials_count ?? 0 }}
-                  {{ (folder.materials_count ?? 0) === 1 ? "arquivo" : "arquivos" }}
-                </span>
-              </span>
-            </button>
+              <div class="library-folder__main">
+                <svg class="library-folder__icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"
+                  />
+                </svg>
+                <div class="library-folder__text">
+                  <span class="library-folder__name" :title="folder.name">
+                    {{ folder.name }}
+                  </span>
+                  <div class="library-folder__counts">
+                    <span class="library-folder__meta">
+                      {{ formatFileCount(folder.materials_count) }}
+                    </span>
+                    <span
+                      class="library-folder__students"
+                      :title="`Alunos vinculados a ${folder.name}`"
+                    >
+                      <i class="la la-users" aria-hidden="true"></i>
+                      {{ formatStudentCount(folder.students_count) }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="showFolderActions" class="library-folder__actions" @click.stop>
+                <RouterLink
+                  v-if="canUpdateLibraryCategories"
+                  :to="`/library/categories/${folder.id}/edit`"
+                  class="btn btn-xs sharp btn-primary"
+                  title="Editar pasta e alunos vinculados"
+                  :aria-label="`Editar ${folder.name}`"
+                  @click.stop
+                >
+                  <i class="fa fa-pencil"></i>
+                </RouterLink>
+                <button
+                  v-if="canDeleteLibraryCategories"
+                  type="button"
+                  class="btn btn-xs sharp btn-danger"
+                  title="Excluir pasta"
+                  :aria-label="`Excluir ${folder.name}`"
+                  @click.stop="removeCategory(folder)"
+                >
+                  <i class="fa fa-trash"></i>
+                </button>
+              </div>
+            </div>
           </div>
         </template>
         <div v-else-if="materials.length === 0" class="text-center text-muted py-5">
@@ -324,11 +396,10 @@ onMounted(async () => {
             v-for="item in materials"
             :key="item.id"
             :material="item"
-            :can-assign="canUpdateLibraryMaterials"
+            :show-category="!folderId"
             :can-edit="canUpdateLibraryMaterials"
             :can-delete="canDeleteLibraryMaterials"
             @download="downloadMaterial(item)"
-            @assign="openAssign(item)"
             @delete="removeMaterial(item)"
           />
         </div>
@@ -342,19 +413,6 @@ onMounted(async () => {
         />
       </div>
     </div>
-
-    <LibraryAssignModal
-      v-if="assigning"
-      :title="`Atribuir “${assigning.title}”`"
-      subtitle="O aluno recebe só este arquivo. Para liberar a pasta inteira, atribua a categoria."
-      :student-ids="assignedStudentIds"
-      :options="studentOptions"
-      :saving="assignSaving"
-      :error="assignError"
-      @update:student-ids="assignedStudentIds = $event"
-      @close="assigning = null"
-      @save="saveAssign"
-    />
   </div>
 </template>
 
@@ -382,6 +440,17 @@ onMounted(async () => {
   color: #9aa0a6;
 }
 
+.library-tier-students-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(92, 14, 36, 0.1);
+  color: var(--bs-primary, #5c0e24);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .library-folder-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -390,51 +459,99 @@ onMounted(async () => {
 
 .library-folder {
   display: flex;
-  align-items: center;
-  gap: 1.1rem;
-  padding: 1.75rem 1.5rem;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.35rem 1.35rem 1.15rem;
   text-align: left;
   background: #f6f7fb;
   border: 1px solid #e6e8ef;
   border-radius: 0.75rem;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .library-folder:hover,
 .library-folder:focus-visible {
   background: #eef0f8;
   border-color: #cfd3e3;
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.06);
   outline: none;
+}
+
+.library-folder__main {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
 }
 
 .library-folder__icon {
   flex-shrink: 0;
-  width: 3.5rem;
-  height: 3.5rem;
+  width: 3.25rem;
+  height: 3.25rem;
   color: #5c0e24;
 }
 
 .library-folder__text {
   display: flex;
   flex-direction: column;
+  gap: 0.3rem;
   min-width: 0;
+  flex: 1;
 }
 
 .library-folder__name {
   font-size: 1.05rem;
   font-weight: 600;
+  color: var(--text-dark, #212529);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.library-folder__counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.65rem;
+}
+
 .library-folder__meta {
-  font-size: 0.85rem;
+  font-size: 0.83rem;
   color: #70757f;
 }
 
-@media (max-width: 1199px) {
+.library-folder__students {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(68, 142, 228, 0.13);
+  color: #2c6fbb;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.library-folder__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+@media (max-width: 1399px) {
+  .library-folder-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 991px) {
   .library-folder-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -3,20 +3,19 @@ import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import LibraryAssignModal from "@/components/admin/LibraryAssignModal.vue";
 import LibraryMaterialCard from "@/components/admin/LibraryMaterialCard.vue";
+import ListPagination from "@/components/ui/ListPagination.vue";
 import type { SelectOption } from "@/components/ui/select.types";
 import { usePermissions } from "@/composables/usePermissions";
 import { notify, notifyRemoved, notifySaved } from "@/lib/actionNotification";
 import {
+  LIBRARY_MATERIALS_PER_PAGE,
   deleteLibraryMaterial,
   downloadLibraryMaterial,
   getLibraryCategory,
   getLibraryCategoryPlucks,
   getLibraryCategoryStudents,
-  getLibraryMaterial,
-  getLibraryMaterialStudents,
   listLibraryMaterials,
   updateLibraryCategory,
-  updateLibraryMaterial,
 } from "@/lib/library";
 import type { LibraryCategory, LibraryMaterial } from "@/lib/types";
 
@@ -33,12 +32,14 @@ const {
 
 const category = ref<LibraryCategory | null>(null);
 const materials = ref<LibraryMaterial[]>([]);
+const page = ref(1);
+const lastPage = ref(1);
+const totalMaterials = ref(0);
 const loading = ref(true);
 const error = ref("");
 
 const studentOptions = ref<SelectOption[]>([]);
 const assigningCategory = ref(false);
-const assigningMaterial = ref<LibraryMaterial | null>(null);
 const assignedStudentIds = ref<(string | number)[]>([]);
 const assignSaving = ref(false);
 const assignError = ref("");
@@ -56,17 +57,29 @@ async function loadPage() {
   try {
     const [detail, materialResult] = await Promise.all([
       getLibraryCategory(categoryId.value),
-      listLibraryMaterials({ categoryId: categoryId.value, limit: 100 }),
+      listLibraryMaterials({
+        categoryId: categoryId.value,
+        page: page.value,
+        limit: LIBRARY_MATERIALS_PER_PAGE,
+      }),
     ]);
 
     category.value = detail;
     materials.value = materialResult.data;
+    lastPage.value = materialResult.last_page;
+    totalMaterials.value = materialResult.total;
   } catch (e) {
     error.value =
       e instanceof Error ? e.message : "Erro ao carregar a categoria";
   } finally {
     loading.value = false;
   }
+}
+
+function goToPage(nextPage: number) {
+  if (nextPage < 1 || nextPage > lastPage.value) return;
+  page.value = nextPage;
+  loadPage();
 }
 
 async function ensureStudentOptions() {
@@ -84,7 +97,6 @@ async function openCategoryAssign() {
 
   assignError.value = "";
   assigningCategory.value = true;
-  assigningMaterial.value = null;
 
   try {
     await ensureStudentOptions();
@@ -98,41 +110,19 @@ async function openCategoryAssign() {
   }
 }
 
-async function openMaterialAssign(item: LibraryMaterial) {
-  assignError.value = "";
-  assigningCategory.value = false;
-  assigningMaterial.value = item;
-
-  try {
-    await ensureStudentOptions();
-    const detail = await getLibraryMaterial(item.id);
-    assignedStudentIds.value = getLibraryMaterialStudents(detail).map(
-      (student) => student.id
-    );
-  } catch (e) {
-    assignError.value =
-      e instanceof Error ? e.message : "Erro ao carregar alunos";
-  }
-}
-
 async function saveAssign() {
+  if (!category.value) return;
+
   assignSaving.value = true;
   assignError.value = "";
 
   try {
-    if (assigningMaterial.value) {
-      await updateLibraryMaterial(assigningMaterial.value.id, {
-        student_ids: assignedStudentIds.value.map(Number),
-      });
-    } else if (category.value) {
-      await updateLibraryCategory(category.value.id, {
-        student_ids: assignedStudentIds.value.map(Number),
-      });
-    }
+    await updateLibraryCategory(category.value.id, {
+      student_ids: assignedStudentIds.value.map(Number),
+    });
 
     notifySaved("Atribuição", true);
     assigningCategory.value = false;
-    assigningMaterial.value = null;
     await loadPage();
   } catch (e) {
     assignError.value =
@@ -202,7 +192,7 @@ onMounted(loadPage);
           @click="openCategoryAssign"
         >
           <i class="la la-user-plus me-1"></i>
-          Atribuir categoria
+          Vincular alunos
         </button>
       </div>
     </div>
@@ -217,16 +207,18 @@ onMounted(loadPage);
           <div class="card">
             <div class="card-body">
               <p class="text-muted mb-1">Materiais</p>
-              <h3 class="mb-0">{{ materials.length }}</h3>
+              <h3 class="mb-0">{{ totalMaterials }}</h3>
             </div>
           </div>
         </div>
         <div class="col-md-8">
           <div class="card">
             <div class="card-body">
-              <p class="text-muted mb-2">Alunos com a categoria completa</p>
+              <p class="text-muted mb-2">
+                Alunos vinculados ({{ getLibraryCategoryStudents(category).length }})
+              </p>
               <div v-if="getLibraryCategoryStudents(category).length === 0" class="text-muted">
-                Nenhum aluno atribuído a esta categoria.
+                Nenhum aluno vinculado a esta categoria.
               </div>
               <div v-else class="d-flex flex-wrap gap-2">
                 <span
@@ -244,7 +236,7 @@ onMounted(loadPage);
 
       <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center">
-          <h4 class="card-title mb-0">Materiais</h4>
+          <h4 class="card-title mb-0">Materiais ({{ totalMaterials }})</h4>
           <RouterLink
             v-if="canCreateLibraryMaterials"
             :to="`/library/materials/create?category=${category.id}`"
@@ -264,36 +256,33 @@ onMounted(loadPage);
               :key="item.id"
               :material="item"
               :show-category="false"
-              :can-assign="canUpdateLibraryMaterials"
               :can-edit="canUpdateLibraryMaterials"
               :can-delete="canDeleteLibraryMaterials"
               @download="downloadMaterial(item)"
-              @assign="openMaterialAssign(item)"
               @delete="removeMaterial(item)"
             />
           </div>
+
+          <ListPagination
+            :page="page"
+            :last-page="lastPage"
+            :total="totalMaterials"
+            @update:page="goToPage"
+          />
         </div>
       </div>
     </template>
 
     <LibraryAssignModal
-      v-if="assigningCategory || assigningMaterial"
-      :title="
-        assigningMaterial
-          ? `Atribuir “${assigningMaterial.title}”`
-          : `Atribuir “${category?.name}”`
-      "
-      :subtitle="
-        assigningMaterial
-          ? 'O aluno recebe só este arquivo, mesmo sem a categoria completa.'
-          : 'Quem receber a categoria passa a ter acesso a todos os materiais dela.'
-      "
+      v-if="assigningCategory"
+      :title="`Vincular alunos a “${category?.name}”`"
+      subtitle="Quem receber a categoria passa a ter acesso a todos os materiais dela."
       :student-ids="assignedStudentIds"
       :options="studentOptions"
       :saving="assignSaving"
       :error="assignError"
       @update:student-ids="assignedStudentIds = $event"
-      @close="assigningCategory = false; assigningMaterial = null"
+      @close="assigningCategory = false"
       @save="saveAssign"
     />
   </div>

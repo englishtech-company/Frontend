@@ -2,10 +2,14 @@
 import { computed, ref, watch } from "vue";
 import MediaPreviewModal from "@/components/ui/MediaPreviewModal.vue";
 import { useBlobPreviewSrc } from "@/composables/useBlobPreviewSrc";
-import { getCachedLibraryMaterialPreview } from "@/composables/useLibraryMaterialPreview";
+import {
+  getCachedLibraryMaterialHtml,
+  getCachedLibraryMaterialPreview,
+} from "@/composables/useLibraryMaterialPreview";
 import {
   downloadLibraryMaterial,
   getLibraryFileKind,
+  prepareInteractiveHtmlSrcdoc,
 } from "@/lib/library";
 import { blobToDataUrl, renderPdfFirstPage } from "@/lib/pdfPreview";
 import type { LibraryMaterial } from "@/lib/types";
@@ -20,6 +24,7 @@ const emit = defineEmits<{
 
 const loading = ref(false);
 const error = ref("");
+const htmlContent = ref("");
 const { previewSrc, releasePreviewSrc, setPreviewSrc } = useBlobPreviewSrc();
 
 const kind = computed(() =>
@@ -28,6 +33,7 @@ const kind = computed(() =>
 
 const isImage = computed(() => kind.value === "image");
 const isPdf = computed(() => kind.value === "pdf");
+const isHtml = computed(() => kind.value === "html");
 
 function closeModal() {
   emit("close");
@@ -58,12 +64,34 @@ async function downloadCurrentMaterial() {
 
 async function loadPreview(material: LibraryMaterial) {
   releasePreviewSrc();
+  htmlContent.value = "";
   loading.value = true;
   error.value = "";
 
   const requestedId = material.id;
+  const materialKind = getLibraryFileKind(material);
 
   try {
+    if (materialKind === "html") {
+      const cachedHtml = getCachedLibraryMaterialHtml(requestedId);
+      if (cachedHtml !== null) {
+        if (props.material?.id === requestedId) {
+          htmlContent.value = prepareInteractiveHtmlSrcdoc(cachedHtml);
+        }
+        return;
+      }
+
+      const blob = await downloadLibraryMaterial(requestedId);
+
+      if (props.material?.id !== requestedId) {
+        return;
+      }
+
+      const rawText = await blob.text();
+      htmlContent.value = prepareInteractiveHtmlSrcdoc(rawText);
+      return;
+    }
+
     const cached = getCachedLibraryMaterialPreview(requestedId);
 
     if (cached) {
@@ -80,7 +108,7 @@ async function loadPreview(material: LibraryMaterial) {
     }
 
     const src =
-      getLibraryFileKind(material) === "pdf"
+      materialKind === "pdf"
         ? await renderPdfFirstPage(blob, 960)
         : await blobToDataUrl(blob);
 
@@ -110,6 +138,7 @@ watch(
     }
 
     releasePreviewSrc();
+    htmlContent.value = "";
     loading.value = false;
     error.value = "";
   },
@@ -125,8 +154,10 @@ watch(
     :loading="loading"
     :error="error"
     :preview-src="previewSrc"
+    :html-content="htmlContent"
     :is-image="isImage"
     :is-pdf="isPdf"
+    :is-html="isHtml"
     pdf-mode="image"
     @close="closeModal"
     @download="downloadCurrentMaterial"
