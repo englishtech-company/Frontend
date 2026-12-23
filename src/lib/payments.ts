@@ -33,7 +33,6 @@ export type ListPaymentsParams = {
   amount?: string;
   paidAtFrom?: string;
   paidAtTo?: string;
-  chargeStatus?: string;
   hasReceipt?: boolean;
 };
 
@@ -84,7 +83,6 @@ export async function listPayments(
   appendLike(query, "student_name", params.studentName);
   appendExact(query, "amount", params.amount);
   appendDateRange(query, "paid_at", params.paidAtFrom, params.paidAtTo);
-  appendExact(query, "charge_status", params.chargeStatus);
   if (params.chargeView !== "all") {
     appendExact(query, "charge_view", params.chargeView);
   }

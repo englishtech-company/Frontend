@@ -195,16 +195,15 @@ test("payments default to follow-up and the paid and all-history views stay acce
   }, { permissions: ["payments.view"] });
   await flush();
   assert.equal(queries[0].get("charge_view"), "follow-up");
+  assert.equal("chargeStatusFilter" in state, false);
 
   state.studentNameFilter.value = "Marina";
-  state.chargeStatusFilter.value = "partial";
   state.page.value = 2;
   state.selectChargeView("paid");
   await flush();
   assert.equal(queries[1].get("charge_view"), "paid");
   assert.equal(queries[1].get("student_name"), "%Marina%");
   assert.equal(queries[1].get("pagination[page]"), "1");
-  assert.equal(queries[1].has("charge_status"), false);
 
   state.selectChargeView("all");
   await flush();
