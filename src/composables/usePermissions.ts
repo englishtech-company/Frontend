@@ -411,6 +411,19 @@ export function usePermissions() {
       )
     ),
 
+    canViewMercadoPagoCredentials: computed(() =>
+      auth.hasPermission(PERMISSIONS.mercadopagoCredentials.view)
+    ),
+    canCreateMercadoPagoCredentials: computed(() =>
+      auth.hasPermission(PERMISSIONS.mercadopagoCredentials.create)
+    ),
+    canUpdateMercadoPagoCredentials: computed(() =>
+      auth.hasPermission(PERMISSIONS.mercadopagoCredentials.update)
+    ),
+    canDeleteMercadoPagoCredentials: computed(() =>
+      auth.hasPermission(PERMISSIONS.mercadopagoCredentials.delete)
+    ),
+
     canViewPermissions: computed(() =>
       auth.hasPermission(
         PERMISSIONS.permissions.view

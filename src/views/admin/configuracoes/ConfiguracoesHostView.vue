@@ -2,11 +2,12 @@
 /**
  * ConfiguracoesHostView.vue
  *
- * Workspace de Configurações — consolida quatro abas administrativas:
- *   • Usuários   (users.view)
- *   • Perfis     (roles.view)
- *   • Permissões (permissions.view)
- *   • Auditoria  (audits.view)
+ * Workspace de Configurações — consolida as abas administrativas:
+ *   • Usuários     (users.view)
+ *   • Perfis       (roles.view)
+ *   • Permissões   (permissions.view)
+ *   • Mercado Pago (mercadopago-credentials.view)
+ *   • Auditoria    (audits.view)
  *
  * ── Redirect guard ──────────────────────────────────────────────────────────
  * Ao montar, verifica se a aba padrão está autorizada.
@@ -21,6 +22,9 @@
  *   • PerfisTab      → preserva filtros e posição da paginação
  *   • PermissoesTab  → catálogo read-only, raramente muda; cache OK
  *
+ * EXCLUÍDA do keep-alive também:
+ *   • MercadoPagoTab → token/segredo nunca devem ficar em cache de tela
+ *
  * EXCLUÍDA do keep-alive:
  *   • AuditoriaTab   → log de atividade em tempo real; dados devem ser
  *                      sempre frescos (stale = enganoso para o operador)
@@ -33,6 +37,7 @@ import { usePermissions } from "@/composables/usePermissions";
 import UsuariosTab from "./UsuariosTab.vue";
 import PerfisTab from "./PerfisTab.vue";
 import PermissoesTab from "./PermissoesTab.vue";
+import MercadoPagoTab from "./MercadoPagoTab.vue";
 
 // AuditoriaTab carregada sem keep-alive — stream em tempo real
 import AuditoriaTab from "./AuditoriaTab.vue";
@@ -43,12 +48,13 @@ const {
   canViewUsers,
   canViewRoles,
   canViewPermissions,
+  canViewMercadoPagoCredentials,
   canViewAudits,
 } = usePermissions();
 
 // ── Tab definitions ───────────────────────────────────────────────────────────
 
-type TabKey = "usuarios" | "perfis" | "permissoes" | "auditoria";
+type TabKey = "usuarios" | "perfis" | "permissoes" | "mercadopago" | "auditoria";
 
 interface TabDef {
   key: TabKey;
@@ -80,6 +86,13 @@ const tabs: TabDef[] = [
     icon: "la la-lock",
     permitted: () => canViewPermissions.value,
     cached: true,
+  },
+  {
+    key: "mercadopago",
+    label: "Mercado Pago",
+    icon: "la la-credit-card",
+    permitted: () => canViewMercadoPagoCredentials.value,
+    cached: false, // credenciais sensíveis — sempre re-montar
   },
   {
     key: "auditoria",
@@ -118,6 +131,7 @@ const keepAliveNames: Record<TabKey, string> = {
   usuarios: "UsuariosTab",
   perfis: "PerfisTab",
   permissoes: "PermissoesTab",
+  mercadopago: "", // excluída
   auditoria: "", // excluída
 };
 
@@ -136,7 +150,7 @@ const cachedComponentNames = computed(() =>
       <div class="col-sm-6 p-md-0">
         <div class="welcome-text">
           <h4>Configurações</h4>
-          <p class="mb-0">Usuários, perfis, permissões e auditoria do sistema</p>
+          <p class="mb-0">Usuários, perfis, permissões, integrações e auditoria do sistema</p>
         </div>
       </div>
     </div>
@@ -204,6 +218,14 @@ const cachedComponentNames = computed(() =>
           <keep-alive :include="cachedComponentNames">
             <PermissoesTab v-if="activeTab === 'permissoes'" />
           </keep-alive>
+        </div>
+
+        <div
+          id="config-tabpanel-mercadopago"
+          role="tabpanel"
+          :aria-labelledby="'config-tab-mercadopago'"
+        >
+          <MercadoPagoTab v-if="activeTab === 'mercadopago'" />
         </div>
 
         <!--

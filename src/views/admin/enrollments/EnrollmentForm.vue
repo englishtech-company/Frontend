@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { notify, notifySaved } from "@/lib/actionNotification";
 import SingleSelect from "@/components/ui/SingleSelect.vue";
@@ -23,7 +23,13 @@ import { listPlans } from "@/lib/plans";
 import { buildActivePlanVariantOptions } from "@/lib/plans/format";
 import { listTeachers } from "@/lib/teachers";
 import { listGroupClasses } from "@/lib/groupClasses";
-import type { EnrollmentPaymentMethod, EnrollmentStatus, Teacher, GroupClass } from "@/lib/types";
+import type {
+  EnrollmentPaymentMethod,
+  EnrollmentPaymentTiming,
+  EnrollmentStatus,
+  Teacher,
+  GroupClass,
+} from "@/lib/types";
 
 const route = useRoute();
 const router = useRouter();
@@ -42,6 +48,7 @@ const planVariantId = ref<string | null>(null);
 const couponName = ref("");
 const discountPercent = ref<number | null>(null);
 const paymentMethod = ref<EnrollmentPaymentMethod>("pix");
+const paymentTiming = ref<EnrollmentPaymentTiming>("later");
 const status = ref<EnrollmentStatus>("pending");
 
 const studentOptions = ref<SelectOption[]>([]);
@@ -63,6 +70,18 @@ const paymentOptions: SelectOption[] = [
   { value: "pix", label: "Pix" },
   { value: "credit_card", label: "Cartão de crédito" },
 ];
+
+const paymentTimingOptions: SelectOption[] = [
+  { value: "later", label: "Pagamento depois" },
+  { value: "immediate", label: "Pagamento imediato (QR Code ao assinar)" },
+];
+
+// Pagamento imediato gera QR Code Pix: não existe para cartão de crédito.
+const timingAvailable = computed(() => paymentMethod.value === "pix");
+
+watch(paymentMethod, (method) => {
+  if (method !== "pix") paymentTiming.value = "later";
+});
 
 const statusOptions = computed<SelectOption[]>(() =>
   Object.entries(ENROLLMENT_STATUS_LABELS).map(([value, label]) => ({
@@ -140,6 +159,7 @@ async function loadForm() {
       ? Number(enrollment.discount_percent)
       : null;
     paymentMethod.value = enrollment.payment_method;
+    paymentTiming.value = enrollment.payment_timing ?? "later";
     status.value = enrollment.status;
     savedStatus.value = enrollment.status;
     publicUrl.value = getEnrollmentPublicUrl(enrollment);
@@ -163,6 +183,7 @@ async function submit() {
     coupon_name: couponName.value.trim() || null,
     discount_percent: discountPercent.value !== null ? Number(discountPercent.value) : null,
     payment_method: paymentMethod.value,
+    payment_timing: paymentTiming.value,
     status: status.value,
     is_group_class: isGroupClass.value,
     auto_renewal: autoRenewal.value,
@@ -378,6 +399,27 @@ onMounted(loadForm);
                     :options="paymentOptions"
                     required
                   />
+                </div>
+                <div class="col-lg-4 mb-3">
+                  <SingleSelect
+                    id="paymentTiming"
+                    v-model="paymentTiming"
+                    label="Momento do pagamento"
+                    :options="paymentTimingOptions"
+                    :disabled="!timingAvailable"
+                  />
+                  <small class="text-muted d-block mt-1">
+                    <template v-if="!timingAvailable">
+                      O pagamento imediato só está disponível para Pix.
+                    </template>
+                    <template v-else-if="paymentTiming === 'immediate'">
+                      Ao assinar, a matrícula é confirmada na hora e o QR Code da 1ª mensalidade
+                      aparece para o aluno pagar.
+                    </template>
+                    <template v-else>
+                      A cobrança é gerada depois, quando a matrícula for confirmada.
+                    </template>
+                  </small>
                 </div>
                 <div v-if="isEdit" class="col-lg-4 mb-3">
                   <SingleSelect

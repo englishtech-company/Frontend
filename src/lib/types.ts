@@ -318,6 +318,9 @@ export type EnrollmentPaymentMethod =
   | "pix"
   | "credit_card";
 
+/** immediate = QR Code Pix logo após a assinatura; later = cobrança depois. */
+export type EnrollmentPaymentTiming = "immediate" | "later";
+
 export type EnrollmentQuestionType =
   | "text"
   | "textarea"
@@ -410,6 +413,7 @@ export type Enrollment = {
   coupon_id?: number | null;
   discount_percent?: string | number | null;
   payment_method: EnrollmentPaymentMethod;
+  payment_timing?: EnrollmentPaymentTiming;
   status: EnrollmentStatus;
   is_group_class?: boolean;
   auto_renewal?: boolean;
@@ -460,6 +464,9 @@ export type PublicEnrollment = {
   } | null;
   payment_method:
     EnrollmentPaymentMethod;
+  payment_timing?: EnrollmentPaymentTiming;
+  /** Token secreto para buscar o Pix após a assinatura (só no pagamento imediato). */
+  payment_token?: string | null;
   plan_variant?: {
     id: number;
     monthly_price: string;

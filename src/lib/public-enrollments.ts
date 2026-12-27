@@ -100,3 +100,34 @@ export async function submitPublicEnrollment(
     message: response.message,
   };
 }
+
+export type PublicPixStatus = "pending" | "paid" | "expired" | "cancelled" | "refunded" | "review";
+
+export type PublicPixPayment = {
+  status: PublicPixStatus;
+  charge_id: number;
+  amount: string;
+  expires_at: string | null;
+  qr_image: string | null;
+  copy_paste: string | null;
+};
+
+/** Gera (ou reaproveita) o PIX da 1ª mensalidade após a assinatura. */
+export async function getPublicEnrollmentPix(paymentToken: string): Promise<PublicPixPayment> {
+  const response = await api<{ pix: PublicPixPayment }>(
+    `/public/enrollments/${paymentToken}/payment`,
+    { auth: false }
+  );
+
+  return response.pix;
+}
+
+/** Consulta o gateway; devolve "paid" assim que o PIX for confirmado. */
+export async function getPublicEnrollmentPixStatus(paymentToken: string): Promise<PublicPixStatus> {
+  const response = await api<{ status: PublicPixStatus }>(
+    `/public/enrollments/${paymentToken}/payment/status`,
+    { auth: false }
+  );
+
+  return response.status;
+}

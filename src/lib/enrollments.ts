@@ -10,6 +10,7 @@ import type {
   ApiListResponse,
   Enrollment,
   EnrollmentPaymentMethod,
+  EnrollmentPaymentTiming,
   EnrollmentStatus,
   Paginated,
 } from "@/lib/types";
@@ -35,6 +36,7 @@ export type EnrollmentPayload = {
   coupon_name?: string | null;
   discount_percent?: number | null;
   payment_method: EnrollmentPaymentMethod;
+  payment_timing?: EnrollmentPaymentTiming;
   status?: EnrollmentStatus;
   is_group_class?: boolean;
   auto_renewal?: boolean;

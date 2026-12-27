@@ -131,6 +131,12 @@ export const PERMISSIONS = {
   teacherSchedules: {
     view: "teacher-schedules.view",
   },
+  mercadopagoCredentials: {
+    view: "mercadopago-credentials.view",
+    create: "mercadopago-credentials.create",
+    update: "mercadopago-credentials.update",
+    delete: "mercadopago-credentials.delete",
+  },
 } as const;
 
 export type PermissionName =
@@ -158,7 +164,8 @@ export type PermissionName =
   | (typeof PERMISSIONS.libraryMaterials)[keyof typeof PERMISSIONS.libraryMaterials]
   | (typeof PERMISSIONS.makeupClasses)[keyof typeof PERMISSIONS.makeupClasses]
   | (typeof PERMISSIONS.googleCalendar)[keyof typeof PERMISSIONS.googleCalendar]
-  | (typeof PERMISSIONS.teacherSchedules)[keyof typeof PERMISSIONS.teacherSchedules];
+  | (typeof PERMISSIONS.teacherSchedules)[keyof typeof PERMISSIONS.teacherSchedules]
+  | (typeof PERMISSIONS.mercadopagoCredentials)[keyof typeof PERMISSIONS.mercadopagoCredentials];
 
 export const REVENUE_DASHBOARD_PERMISSIONS: readonly PermissionName[] = [
   PERMISSIONS.students.view, PERMISSIONS.payments.view, PERMISSIONS.charges.view, PERMISSIONS.enrollments.view,

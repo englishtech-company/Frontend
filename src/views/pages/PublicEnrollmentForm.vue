@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import PublicPixPayment from "@/components/public/PublicPixPayment.vue";
 import type { ApiError } from "@/lib/api";
 import { formatCouponValue } from "@/lib/coupons/format";
 import {
@@ -592,13 +593,20 @@ onUnmounted(() => {
       >
         <div class="public-enrollment__card-body text-center">
           <div class="public-enrollment__success-icon" aria-hidden="true">✓</div>
-          <h2 class="public-enrollment__success-title">Assinatura enviada!</h2>
+          <h2 class="public-enrollment__success-title">
+            {{ enrollment.payment_token ? "Matrícula confirmada!" : "Assinatura enviada!" }}
+          </h2>
           <p class="mb-2">
             Enviamos a assinatura da sua matrícula.
           </p>
           <p class="text-muted mb-0">
             Em breve você receberá a confirmação no e-mail com seu ID da EnglishTech.
           </p>
+
+          <div v-if="enrollment.payment_token" class="mt-4 text-start">
+            <h3 class="h5 text-center mb-3">Pague a 1ª mensalidade com Pix</h3>
+            <PublicPixPayment :payment-token="enrollment.payment_token" />
+          </div>
         </div>
       </div>
 

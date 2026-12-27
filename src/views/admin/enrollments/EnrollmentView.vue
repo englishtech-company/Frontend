@@ -9,6 +9,7 @@ import {
   ENROLLMENT_STATUS_CLASSES,
   ENROLLMENT_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  PAYMENT_TIMING_LABELS,
   canCopyEnrollmentLink,
   formatDiscountedPrice,
   formatEnrollmentAnswer,
@@ -153,7 +154,7 @@ onMounted(loadEnrollment);
                 </li>
                 <li class="list-group-item d-flex justify-content-between">
                   <span class="mb-0">Pagamento</span>
-                  <strong class="text-muted">{{ PAYMENT_METHOD_LABELS[enrollment.payment_method] }}</strong>
+                  <strong class="text-muted">{{ PAYMENT_METHOD_LABELS[enrollment.payment_method] }}<template v-if="enrollment.payment_timing === 'immediate'"> · {{ PAYMENT_TIMING_LABELS.immediate }}</template></strong>
                 </li>
                 <li class="list-group-item d-flex justify-content-between">
                   <span class="mb-0">Valor mensal</span>

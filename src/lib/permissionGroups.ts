@@ -41,6 +41,7 @@ const MODULE_LABELS: Record<string, string> = {
   "library-materials": "Materiais da biblioteca",
   "makeup-classes": "Aulas de Reposição",
   "google-calendar": "Google Calendar",
+  "mercadopago-credentials": "Credenciais Mercado Pago",
 };
 
 const MODULE_GROUP_MAP: Record<string, string> = {

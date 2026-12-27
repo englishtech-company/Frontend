@@ -55,6 +55,7 @@ const ALL_PERMISSIONS: string[] = [
   "library-categories.view", "library-categories.create", "library-categories.update", "library-categories.delete",
   "library-materials.view", "library-materials.create", "library-materials.update", "library-materials.delete",
   "google-calendar.view", "google-calendar.update",
+  "mercadopago-credentials.view", "mercadopago-credentials.create", "mercadopago-credentials.update", "mercadopago-credentials.delete",
 ];
 
 // ─── Personas ─────────────────────────────────────────────────────────────────

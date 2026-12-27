@@ -4,6 +4,7 @@ import type {
   Enrollment,
   EnrollmentFormQuestion,
   EnrollmentPaymentMethod,
+  EnrollmentPaymentTiming,
   EnrollmentQuestionType,
   EnrollmentStatus,
   Plan,
@@ -29,6 +30,11 @@ export const ENROLLMENT_STATUS_CLASSES: Record<EnrollmentStatus, string> = {
 export const PAYMENT_METHOD_LABELS: Record<EnrollmentPaymentMethod, string> = {
   pix: "Pix",
   credit_card: "Cartão de crédito",
+};
+
+export const PAYMENT_TIMING_LABELS: Record<EnrollmentPaymentTiming, string> = {
+  immediate: "Pagamento imediato",
+  later: "Pagamento depois",
 };
 
 export function getEnrollmentPlanVariant(enrollment: Enrollment): PlanVariant | null {
