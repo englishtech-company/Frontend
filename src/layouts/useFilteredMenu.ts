@@ -25,7 +25,7 @@ import type {
   NavChild,
 } from "@/layouts/navigation.schema";
 import type { PermissionName } from "@/lib/permissions/access";
-import { resolveNavigationChild } from "@/layouts/navigationMatching";
+import { getActiveGroupKey, resolveNavigationChild } from "@/layouts/navigationMatching";
 
 // ─── Re-export legacy type so Sidebar.vue needs no extra imports ──────────────
 export type { NavEntry, NavGroup, NavItem, NavChild };
@@ -110,33 +110,18 @@ export function useFilteredMenu() {
   /**
    * openGroupKey — the key of the group whose dropdown should be open.
    *
-   * Determined by walking route.matched paths and finding which group's
-   * children prefix-match the current route. This handles:
+   * Determined by the most specific destination that matches the current
+   * route. This handles:
    *   • Direct navigation to a child path
    *   • Alias redirects (/auditoria → /configuracoes → matched group)
    *   • Deep child routes (/enrollments/create → "matriculas" group)
    */
-  const openGroupKey = computed<string | null>(() => {
-    const currentPath = route.path;
-
-    for (const entry of menuEntries.value) {
-      if (entry.kind !== "group") continue;
-
-      const matches = entry.children.some((child) => {
-        if (!child.to) return false;
-        if (child.to === "/") return currentPath === "/";
-        return (
-          currentPath === child.to ||
-          currentPath.startsWith(child.to + "/") ||
-          currentPath.startsWith(child.to)
-        );
-      });
-
-      if (matches) return entry.key;
-    }
-
-    return null;
-  });
+  const openGroupKey = computed<string | null>(() =>
+    getActiveGroupKey(
+      route.path,
+      menuEntries.value.filter((entry): entry is FilteredNavGroup => entry.kind === "group")
+    )
+  );
 
   return { menuEntries, openGroupKey };
 }

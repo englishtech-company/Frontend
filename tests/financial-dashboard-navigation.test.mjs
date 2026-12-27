@@ -12,6 +12,7 @@ import vue from "@vitejs/plugin-vue";
 let server;
 let getFinancialDashboardNavigation;
 let getActiveNavigationPath;
+let getActiveGroupKey;
 let resolveNavigationChild;
 let navigationSchema;
 let financeiroRoutes;
@@ -34,7 +35,7 @@ before(async () => {
   ({ getFinancialDashboardNavigation } = await server.ssrLoadModule(
     "/src/lib/financialDashboardNavigation.ts"
   ));
-  ({ getActiveNavigationPath, resolveNavigationChild } = await server.ssrLoadModule(
+  ({ getActiveNavigationPath, getActiveGroupKey, resolveNavigationChild } = await server.ssrLoadModule(
     "/src/layouts/navigationMatching.ts"
   ));
   ({ navigationSchema } = await server.ssrLoadModule(
@@ -61,7 +62,7 @@ test("payment viewers can access the delivered dashboard", () => {
   const items = getFinancialDashboardNavigation((permission) =>
     permission === "payments.view"
   );
-  assert.deepEqual(items.map((item) => item.key), ["payments", "revenue"]);
+  assert.deepEqual(items.map((item) => item.key), ["payments"]);
   assert.equal(items[0].path, "/payments/dashboard");
 });
 
@@ -71,12 +72,10 @@ test("users without payment view permission receive no payment link", () => {
   assert.ok(!items.some((item) => item.key === "payments"));
 });
 
-test("planned dashboards have no links to nonexistent routes", () => {
+test("all delivered dashboards have real destinations", () => {
   const items = getFinancialDashboardNavigation(() => true);
-  assert.equal(items.filter((item) => item.path !== null).length, 2);
-  assert.deepEqual(items.filter((item) => item.path === null).map((item) => item.key), [
-    "revenue",
-  ]);
+  assert.equal(items.filter((item) => item.path !== null).length, 3);
+  assert.deepEqual(items.filter((item) => item.path === null), []);
 });
 
 test("callers cannot mutate the shared navigation definitions", () => {
@@ -117,6 +116,16 @@ test("nested records select the most specific visible destination", () => {
   assert.equal(getActiveNavigationPath("/payments/dashboard/details", destinations), "/payments/dashboard");
 });
 
+test("the open group owns the most specific destination", () => {
+  const groups = [
+    { key: "pedagogico", children: [{ label: "Alunos", to: "/students" }] },
+    { key: "financeiro", children: [{ label: "Painéis", to: "/students/revenue-dashboard" }] },
+  ];
+  assert.equal(getActiveGroupKey("/students/revenue-dashboard", groups), "financeiro");
+  assert.equal(getActiveGroupKey("/students/12/edit", groups), "pedagogico");
+  assert.equal(getActiveGroupKey("/unknown", groups), null);
+});
+
 test("path matching respects segment boundaries and the home page", () => {
   assert.equal(getActiveNavigationPath("/payments-other", destinations), null);
   assert.equal(getActiveNavigationPath("/", destinations), "/");
@@ -131,6 +140,7 @@ async function renderNavigation(path, hasPermission) {
       { path: "/payments/dashboard", component: { render: () => null } },
       { path: "/charges", component: { render: () => null } },
       { path: "/charges/dashboard", component: { render: () => null } },
+      { path: "/students/revenue-dashboard", component: { render: () => null } },
     ],
   });
   await router.push(path);
@@ -142,20 +152,20 @@ async function renderNavigation(path, hasPermission) {
   return renderToString(app);
 }
 
-test("the real component renders two delivered links and one disabled upcoming option", async () => {
+test("the real component renders the three delivered links without pending placeholders", async () => {
   const html = await renderNavigation("/payments/dashboard", () => true);
   assert.match(html, /aria-label="Painéis financeiros"/);
   assert.match(html, /aria-current="page"/);
   assert.match(html, /href="\/payments\/dashboard"/);
-  assert.equal((html.match(/<a\b/g) ?? []).length, 2);
-  assert.equal((html.match(/<button\b[^>]*\sdisabled(?:\s|>)/g) ?? []).length, 1);
-  assert.equal((html.match(/Em breve/g) ?? []).length, 1);
+  assert.equal((html.match(/<a\b/g) ?? []).length, 3);
+  assert.equal((html.match(/<button\b[^>]*\sdisabled(?:\s|>)/g) ?? []).length, 0);
+  assert.equal((html.match(/Em breve/g) ?? []).length, 0);
 });
 
 test("charge-only viewers can enter Painéis without payment permission", async () => {
   const allowed = (permission) => permission === "charges.view";
   const items = getFinancialDashboardNavigation(allowed);
-  assert.deepEqual(items.map((item) => item.key), ["due-dates", "revenue"]);
+  assert.deepEqual(items.map((item) => item.key), ["due-dates"]);
   const group = navigationSchema.find((entry) => entry.key === "financeiro");
   const child = resolveNavigationChild(group.children[0], "/charges/dashboard", allowed);
   assert.equal(child.to, "/charges/dashboard");
