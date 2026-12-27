@@ -3,14 +3,13 @@ import { PERMISSIONS } from "@/lib/permissions/access";
 
 /**
  * Domínio: Administrativo
- * Módulos: Usuários, Perfis, Permissões, Auditoria, Biblioteca
+ * Módulos: Usuários, Perfis, Permissões, Auditoria, Aceites
  *
  * Workspaces (Fase 2):
  *   /configuracoes → ConfiguracoesHostView (Usuários + Perfis + Permissões + Auditoria)
  *
  * Aliases legados registrados neste módulo:
  *   /auditoria  → /configuracoes  (agora aponta para o workspace)
- *   /biblioteca → /library/materials  (redirect direto para listagem de materiais)
  */
 export const administrativoRoutes: RouteRecordRaw[] = [
   // ─── Workspace: Configurações ─────────────────────────────────────────────
@@ -97,82 +96,5 @@ export const administrativoRoutes: RouteRecordRaw[] = [
     component: () =>
       import("../views/admin/term-acceptances/TermAcceptanceList.vue"),
     meta: { layout3: "layout3", permission: PERMISSIONS.termAcceptances.view },
-  },
-
-  // ─── Biblioteca ───────────────────────────────────────────────────────────
-  // Legacy alias: /biblioteca → /library/materials (redirect direto para materiais)
-  {
-    path: "/biblioteca",
-    redirect: "/library/materials",
-  },
-  {
-    path: "/library/categories",
-    name: "LibraryCategories",
-    component: () =>
-      import("../views/admin/library/LibraryCategoryList.vue"),
-    meta: {
-      layout3: "layout3",
-      permission: PERMISSIONS.libraryCategories.view,
-    },
-  },
-  {
-    path: "/library/categories/create",
-    name: "LibraryCategoryCreate",
-    component: () =>
-      import("../views/admin/library/LibraryCategoryForm.vue"),
-    meta: {
-      layout3: "layout3",
-      permission: PERMISSIONS.libraryCategories.create,
-    },
-  },
-  {
-    path: "/library/categories/:id",
-    name: "LibraryCategoryView",
-    component: () =>
-      import("../views/admin/library/LibraryCategoryView.vue"),
-    meta: {
-      layout3: "layout3",
-      permission: PERMISSIONS.libraryCategories.view,
-    },
-  },
-  {
-    path: "/library/categories/:id/edit",
-    name: "LibraryCategoryEdit",
-    component: () =>
-      import("../views/admin/library/LibraryCategoryForm.vue"),
-    meta: {
-      layout3: "layout3",
-      permission: PERMISSIONS.libraryCategories.update,
-    },
-  },
-  {
-    path: "/library/materials",
-    name: "LibraryMaterials",
-    component: () =>
-      import("../views/admin/library/LibraryMaterialList.vue"),
-    meta: {
-      layout3: "layout3",
-      permission: PERMISSIONS.libraryMaterials.view,
-    },
-  },
-  {
-    path: "/library/materials/create",
-    name: "LibraryMaterialCreate",
-    component: () =>
-      import("../views/admin/library/LibraryMaterialForm.vue"),
-    meta: {
-      layout3: "layout3",
-      permission: PERMISSIONS.libraryMaterials.create,
-    },
-  },
-  {
-    path: "/library/materials/:id/edit",
-    name: "LibraryMaterialEdit",
-    component: () =>
-      import("../views/admin/library/LibraryMaterialForm.vue"),
-    meta: {
-      layout3: "layout3",
-      permission: PERMISSIONS.libraryMaterials.update,
-    },
   },
 ];

@@ -710,15 +710,12 @@ export type LibraryMaterial = {
   mime_type: string;
   size: number;
   uploaded_by?: number | null;
-  students_count?: number;
   created_at?: string;
   updated_at?: string;
   deleted_at?: string | null;
   category?: LibraryCategory | null;
-  students?: Student[];
   relationships?: {
     category?: LibraryCategory | null;
-    students?: Student[];
     uploaded_by?: User | null;
   };
 };

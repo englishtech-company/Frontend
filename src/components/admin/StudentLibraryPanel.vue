@@ -40,10 +40,6 @@ const activeFilterCount = computed(() =>
   countActiveFilters([titleFilter.value, categoryFilter.value])
 );
 
-const assignedCategoryIds = computed(
-  () => new Set(assignedCategories.value.map((category) => category.id))
-);
-
 async function loadAssignedCategories() {
   if (!canViewLibraryCategories.value) {
     assignedCategories.value = [];
@@ -195,12 +191,12 @@ onMounted(loadLibrary);
       <div>
         <h4 class="text-primary mb-1">Biblioteca do aluno</h4>
         <p class="text-muted mb-0">
-          Categorias completas e materiais avulsos liberados para este aluno.
+          Categorias (Tiers) e materiais liberados para este aluno.
         </p>
       </div>
       <RouterLink
-        v-if="canViewLibraryCategories"
-        to="/library/categories"
+        v-if="canViewLibraryMaterials || canViewLibraryCategories"
+        to="/library/materials"
         class="btn btn-sm btn-outline-primary"
       >
         Abrir biblioteca
@@ -274,10 +270,6 @@ onMounted(loadLibrary);
             v-for="item in materials"
             :key="item.id"
             :material="item"
-            :show-student-count="false"
-            :access-label="
-              assignedCategoryIds.has(item.category_id) ? 'Categoria' : 'Material'
-            "
             @download="downloadMaterial(item)"
           />
         </div>

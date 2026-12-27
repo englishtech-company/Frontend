@@ -16,6 +16,8 @@ import type {
 const CATEGORIES = "library-categories";
 const MATERIALS = "library-materials";
 
+export const LIBRARY_MATERIALS_PER_PAGE = 30;
+
 export type ListLibraryCategoriesParams = {
   page?: number;
   limit?: number;
@@ -44,7 +46,6 @@ export type LibraryMaterialPayload = {
   title: string;
   description?: string | null;
   file?: File;
-  student_ids?: number[];
 };
 
 type LibraryPlucksResponse = {
@@ -126,7 +127,10 @@ export async function deleteLibraryCategory(id: number): Promise<void> {
 export async function listLibraryMaterials(
   params: ListLibraryMaterialsParams = {}
 ): Promise<Paginated<LibraryMaterial>> {
-  const query = createListQuery(params.page, params.limit ?? DEFAULT_LIST_LIMIT);
+  const query = createListQuery(
+    params.page,
+    params.limit ?? LIBRARY_MATERIALS_PER_PAGE
+  );
 
   appendLike(query, "title", params.title);
   appendExact(query, "category_id", params.categoryId);
@@ -163,10 +167,6 @@ export async function createLibraryMaterial(
   if (data.file) {
     formData.append("file", data.file);
   }
-
-  data.student_ids?.forEach((studentId, index) => {
-    formData.append(`student_ids[${index}]`, String(studentId));
-  });
 
   const response = await api<
     ApiItemResponse<"library-material", LibraryMaterial>
@@ -222,10 +222,59 @@ export function getLibraryMaterialCategory(
   return item.relationships?.category ?? item.category ?? null;
 }
 
-export function getLibraryMaterialStudents(
-  item: LibraryMaterial
-): NonNullable<LibraryMaterial["students"]> {
-  return item.relationships?.students ?? item.students ?? [];
+export function extractMaterialTitleFromFileName(fileName: string): string {
+  const baseName = fileName.trim().split(/[\\/]/).pop() ?? "";
+  if (!baseName) {
+    return "";
+  }
+
+  const lastDotIndex = baseName.lastIndexOf(".");
+  if (lastDotIndex <= 0) {
+    return baseName.trim();
+  }
+
+  return baseName.slice(0, lastDotIndex).trim();
+}
+
+const SANDBOX_STORAGE_SHIM = `<script data-englishtech-sandbox-shim>(function(){function m(){var s=Object.create(null);return{get length(){return Object.keys(s).length},key:function(i){var k=Object.keys(s);return i>=0&&i<k.length?k[i]:null},getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(s,k)?s[k]:null},setItem:function(k,v){s[String(k)]=String(v)},removeItem:function(k){delete s[String(k)]},clear:function(){s=Object.create(null)}}}["localStorage","sessionStorage"].forEach(function(n){try{void window[n].length}catch(e){try{Object.defineProperty(window,n,{configurable:true,value:m()})}catch(_){}}})})();<\\/script>`.replace(
+  "<\\/script>",
+  "</script>"
+);
+
+const SANDBOX_PREVIEW_SHIM = `<script data-englishtech-preview-shim>(function(){try{if(window.speechSynthesis){window.speechSynthesis.speak=function(){};window.speechSynthesis.cancel=function(){}}}catch(_){}try{if(window.HTMLMediaElement&&window.HTMLMediaElement.prototype){window.HTMLMediaElement.prototype.play=function(){return Promise.resolve()}}}catch(_){}})();<\\/script><style data-englishtech-preview-style>html,body{overflow:hidden!important;scrollbar-width:none!important;user-select:none!important}::-webkit-scrollbar{display:none!important}*,*::before,*::after{animation-duration:0.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0s!important;scroll-behavior:auto!important}</style>`.replace(
+  "<\\/script>",
+  "</script>"
+);
+
+function injectIntoHtmlHead(rawHtml: string, snippet: string): string {
+  if (!rawHtml) {
+    return "";
+  }
+
+  const headMatch = /<head(?:\s[^>]*)?>/i.exec(rawHtml);
+  if (headMatch && headMatch.index !== undefined) {
+    const insertAt = headMatch.index + headMatch[0].length;
+    return `${rawHtml.slice(0, insertAt)}${snippet}${rawHtml.slice(insertAt)}`;
+  }
+
+  const htmlMatch = /<html(?:\s[^>]*)?>/i.exec(rawHtml);
+  if (htmlMatch && htmlMatch.index !== undefined) {
+    const insertAt = htmlMatch.index + htmlMatch[0].length;
+    return `${rawHtml.slice(0, insertAt)}${snippet}${rawHtml.slice(insertAt)}`;
+  }
+
+  return `${snippet}${rawHtml}`;
+}
+
+export function prepareInteractiveHtmlSrcdoc(rawHtml: string): string {
+  return injectIntoHtmlHead(rawHtml, SANDBOX_STORAGE_SHIM);
+}
+
+export function prepareInteractiveHtmlPreviewSrcdoc(rawHtml: string): string {
+  return injectIntoHtmlHead(
+    rawHtml,
+    `${SANDBOX_STORAGE_SHIM}${SANDBOX_PREVIEW_SHIM}`
+  );
 }
 
 export function formatFileSize(bytes: number): string {
@@ -247,6 +296,7 @@ export function formatFileSize(bytes: number): string {
 
 export type LibraryFileKind =
   | "pdf"
+  | "html"
   | "image"
   | "audio"
   | "video"
@@ -264,6 +314,7 @@ export function getLibraryFileKind(
   const name = material.original_name.toLowerCase();
 
   if (mime.includes("pdf") || name.endsWith(".pdf")) return "pdf";
+  if (mime.includes("html") || /\.(html?)$/.test(name)) return "html";
   if (mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg|bmp)$/.test(name)) {
     return "image";
   }
@@ -304,6 +355,8 @@ export function getLibraryFileIcon(kind: LibraryFileKind): string {
   switch (kind) {
     case "pdf":
       return "la la-file-pdf";
+    case "html":
+      return "la la-laptop-code";
     case "image":
       return "la la-file-image";
     case "audio":
@@ -329,6 +382,8 @@ export function getLibraryFileLabel(kind: LibraryFileKind): string {
   switch (kind) {
     case "pdf":
       return "PDF";
+    case "html":
+      return "Interativo (HTML)";
     case "image":
       return "Imagem";
     case "audio":

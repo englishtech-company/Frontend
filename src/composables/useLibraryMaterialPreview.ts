@@ -2,11 +2,13 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   downloadLibraryMaterial,
   getLibraryFileKind,
+  prepareInteractiveHtmlPreviewSrcdoc,
 } from "@/lib/library";
 import { blobToDataUrl, renderPdfFirstPage } from "@/lib/pdfPreview";
 import type { LibraryMaterial } from "@/lib/types";
 
 const previewCache = new Map<number, string>();
+const htmlRawCache = new Map<number, string>();
 
 let activeLoads = 0;
 const loadQueue: Array<() => void> = [];
@@ -37,6 +39,7 @@ export function useLibraryMaterialPreview(
   options: { enabled?: () => boolean } = {}
 ) {
   const previewSrc = ref<string | null>(null);
+  const previewHtml = ref<string | null>(null);
   const loading = ref(false);
   const failed = ref(false);
   const rootRef = ref<HTMLElement | null>(null);
@@ -48,8 +51,29 @@ export function useLibraryMaterialPreview(
   const isPreviewable = () => {
     const kind = getLibraryFileKind(material());
 
-    return kind === "pdf" || kind === "image";
+    return kind === "pdf" || kind === "image" || kind === "html";
   };
+
+  function hydrateFromCache(item: LibraryMaterial): boolean {
+    const kind = getLibraryFileKind(item);
+
+    if (kind === "html") {
+      const cachedHtml = htmlRawCache.get(item.id);
+      if (cachedHtml !== undefined) {
+        previewHtml.value = prepareInteractiveHtmlPreviewSrcdoc(cachedHtml);
+        return true;
+      }
+      return false;
+    }
+
+    const cachedSrc = previewCache.get(item.id);
+    if (cachedSrc) {
+      previewSrc.value = cachedSrc;
+      return true;
+    }
+
+    return false;
+  }
 
   async function loadPreview() {
     const item = material();
@@ -57,6 +81,7 @@ export function useLibraryMaterialPreview(
     if (
       !isPreviewable() ||
       previewSrc.value ||
+      previewHtml.value ||
       loading.value ||
       failed.value ||
       cancelled ||
@@ -67,10 +92,7 @@ export function useLibraryMaterialPreview(
 
     hasRequested = true;
 
-    const cached = previewCache.get(item.id);
-
-    if (cached) {
-      previewSrc.value = cached;
+    if (hydrateFromCache(item)) {
       return;
     }
 
@@ -90,6 +112,19 @@ export function useLibraryMaterialPreview(
       }
 
       const kind = getLibraryFileKind(item);
+
+      if (kind === "html") {
+        const rawText = await blob.text();
+
+        if (cancelled) {
+          return;
+        }
+
+        htmlRawCache.set(item.id, rawText);
+        previewHtml.value = prepareInteractiveHtmlPreviewSrcdoc(rawText);
+        return;
+      }
+
       const src =
         kind === "pdf"
           ? await renderPdfFirstPage(blob)
@@ -122,10 +157,7 @@ export function useLibraryMaterialPreview(
       return;
     }
 
-    const cached = previewCache.get(material().id);
-
-    if (cached) {
-      previewSrc.value = cached;
+    if (hydrateFromCache(material())) {
       return;
     }
 
@@ -151,9 +183,16 @@ export function useLibraryMaterialPreview(
   });
 
   watch(
-    () => material().id,
-    () => {
-      previewSrc.value = previewCache.get(material().id) ?? null;
+    () =>
+      `${material().id}:${material().updated_at ?? ""}:${material().original_name}`,
+    (nextKey, prevKey) => {
+      const currentId = material().id;
+      if (prevKey && prevKey.startsWith(`${currentId}:`)) {
+        previewCache.delete(currentId);
+        htmlRawCache.delete(currentId);
+      }
+      previewSrc.value = null;
+      previewHtml.value = null;
       failed.value = false;
       hasRequested = false;
       setupObserver();
@@ -167,6 +206,7 @@ export function useLibraryMaterialPreview(
 
   return {
     previewSrc,
+    previewHtml,
     loading,
     failed,
     rootRef,
@@ -179,4 +219,10 @@ export function getCachedLibraryMaterialPreview(
   materialId: number
 ): string | null {
   return previewCache.get(materialId) ?? null;
+}
+
+export function getCachedLibraryMaterialHtml(
+  materialId: number
+): string | null {
+  return htmlRawCache.get(materialId) ?? null;
 }

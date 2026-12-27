@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { onBeforeUnmount, onMounted, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 export type MediaPreviewPdfMode = "image" | "iframe";
 
@@ -11,8 +11,10 @@ const props = withDefaults(
     loading?: boolean;
     error?: string;
     previewSrc?: string;
+    htmlContent?: string;
     isImage?: boolean;
     isPdf?: boolean;
+    isHtml?: boolean;
     pdfMode?: MediaPreviewPdfMode;
     downloadDisabled?: boolean;
     downloadLabel?: string;
@@ -25,8 +27,10 @@ const props = withDefaults(
     loading: false,
     error: "",
     previewSrc: "",
+    htmlContent: "",
     isImage: false,
     isPdf: false,
+    isHtml: false,
     pdfMode: "iframe",
     downloadDisabled: false,
     downloadLabel: "Baixar",
@@ -41,19 +45,62 @@ const emit = defineEmits<{
   download: [];
 }>();
 
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && props.open) {
-    emit("close");
+const htmlFrameRef = ref<HTMLIFrameElement | null>(null);
+const isFallbackFullscreen = ref(false);
+
+async function enterFullscreen() {
+  const frame = htmlFrameRef.value;
+
+  if (frame && typeof frame.requestFullscreen === "function") {
+    try {
+      await frame.requestFullscreen();
+      return;
+    } catch {
+      // Fallback to chromeless viewport fullscreen when native Fullscreen API is blocked
+    }
   }
+
+  isFallbackFullscreen.value = true;
+}
+
+function exitFallbackFullscreen() {
+  isFallbackFullscreen.value = false;
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key !== "Escape" || !props.open) {
+    return;
+  }
+
+  if (typeof document !== "undefined" && document.fullscreenElement) {
+    return;
+  }
+
+  if (isFallbackFullscreen.value) {
+    isFallbackFullscreen.value = false;
+    return;
+  }
+
+  emit("close");
 }
 
 function syncBodyScroll(open: boolean) {
-  window.document.body.style.overflow = open ? "hidden" : "";
+  if (typeof document !== "undefined" && document.body) {
+    document.body.style.overflow = open ? "hidden" : "";
+  }
 }
 
 watch(
   () => props.open,
-  (open) => syncBodyScroll(open),
+  (open) => {
+    syncBodyScroll(open);
+    if (!open) {
+      isFallbackFullscreen.value = false;
+      if (typeof document !== "undefined" && document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
+  },
   { immediate: true }
 );
 
@@ -64,6 +111,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleKeydown);
   syncBodyScroll(false);
+  if (typeof document !== "undefined" && document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  }
 });
 </script>
 
@@ -72,16 +122,18 @@ onBeforeUnmount(() => {
     <div
       v-if="open"
       class="media-preview-modal"
+      :class="{ 'is-fallback-fullscreen': isFallbackFullscreen }"
       role="presentation"
       @click.self="emit('close')"
     >
       <section
         class="media-preview-modal__dialog"
+        :class="{ 'is-fallback-fullscreen': isFallbackFullscreen }"
         role="dialog"
         aria-modal="true"
         :aria-label="title"
       >
-        <header class="media-preview-modal__header">
+        <header v-if="!isFallbackFullscreen" class="media-preview-modal__header">
           <div class="media-preview-modal__titles min-width-0">
             <h5 class="mb-1 text-truncate">{{ title }}</h5>
             <p v-if="subtitle" class="text-muted mb-0 small">
@@ -90,6 +142,18 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="d-flex gap-2 flex-shrink-0">
+            <button
+              v-if="isHtml"
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              title="Tela cheia"
+              aria-label="Tela cheia"
+              :disabled="loading || !htmlContent || Boolean(error)"
+              @click="enterFullscreen"
+            >
+              <i class="la la-expand me-1"></i>
+              Tela cheia
+            </button>
             <button
               type="button"
               class="btn btn-sm btn-outline-primary"
@@ -110,7 +174,10 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <div class="media-preview-modal__body">
+        <div
+          class="media-preview-modal__body"
+          :class="{ 'is-interactive': isHtml && Boolean(htmlContent) && !loading && !error }"
+        >
           <div
             v-if="loading"
             class="media-preview-modal__state"
@@ -128,6 +195,17 @@ onBeforeUnmount(() => {
           >
             <div class="alert alert-danger mb-0">{{ error }}</div>
           </div>
+
+          <iframe
+            v-else-if="isHtml && htmlContent"
+            ref="htmlFrameRef"
+            allow="fullscreen"
+            allowfullscreen
+            sandbox="allow-scripts allow-forms allow-modals allow-popups"
+            :srcdoc="htmlContent"
+            :title="title"
+            class="media-preview-modal__html"
+          ></iframe>
 
           <img
             v-else-if="previewSrc && isImage"
@@ -158,6 +236,16 @@ onBeforeUnmount(() => {
               {{ unavailableLabel }}
             </div>
           </div>
+          <button
+            v-if="isFallbackFullscreen"
+            type="button"
+            class="media-preview-modal__exit-fullscreen"
+            title="Sair da tela cheia (Esc)"
+            aria-label="Sair da tela cheia"
+            @click="exitFallbackFullscreen"
+          >
+            <i class="la la-compress"></i>
+          </button>
         </div>
       </section>
     </div>
@@ -177,6 +265,10 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(2px);
 }
 
+.media-preview-modal.is-fallback-fullscreen {
+  padding: 0;
+}
+
 .media-preview-modal__dialog {
   display: flex;
   flex-direction: column;
@@ -187,6 +279,13 @@ onBeforeUnmount(() => {
   background: var(--card, #fff);
   border-radius: 12px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+
+.media-preview-modal__dialog.is-fallback-fullscreen {
+  width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 0;
 }
 
 .media-preview-modal__header {
@@ -230,12 +329,48 @@ onBeforeUnmount(() => {
   background: #fff;
 }
 
-.media-preview-modal__pdf {
+.media-preview-modal__body.is-interactive {
+  padding: 0;
+  overflow: hidden;
+}
+
+.media-preview-modal__pdf,
+.media-preview-modal__html {
   width: 100%;
   height: 100%;
   min-height: 500px;
   border: 0;
   background: #fff;
+}
+
+.media-preview-modal__html:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+}
+
+.media-preview-modal__exit-fullscreen {
+  position: fixed;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 2100;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.45);
+  color: #fff;
+  opacity: 0.35;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.media-preview-modal__exit-fullscreen:hover,
+.media-preview-modal__exit-fullscreen:focus-visible {
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.85);
 }
 
 .min-width-0 {
