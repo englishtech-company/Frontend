@@ -220,6 +220,9 @@ test("opening the bell clears only the financial badge and keeps the notices", a
     if (url.pathname === "/api/notifications") {
       return Response.json({ notifications: [], unread_count: 1 });
     }
+    if (url.pathname === "/api/financial-alerts/plan-endings") {
+      return Response.json({ plan_endings: [] });
+    }
     if (url.pathname === "/api/financial-alerts/bell/seen") {
       assert.equal(options.method, "POST");
       const body = JSON.parse(options.body);
@@ -267,6 +270,9 @@ test("clearing one or all financial notices keeps the open balance count and lea
       assert.equal(options.method ?? "GET", "GET");
       return Response.json({ notifications: [], unread_count: 1 });
     }
+    if (url.pathname === "/api/financial-alerts/plan-endings") {
+      return Response.json({ plan_endings: [] });
+    }
     if (url.pathname.endsWith("/seen")) {
       const body = JSON.parse(options.body);
       writes.push(body);
@@ -301,5 +307,54 @@ test("the bell does not fetch financial alerts for a user without permission", a
   await state.onBellShown();
   assert.ok(requests.length > 0);
   assert.ok(requests.every((path) => path === "/api/notifications"));
+  assert.equal(state.badgeCount.value, 1);
+});
+
+const planEnding = (id, installments) => ({
+  id, charge_id: id + 100, student_name: "Marina", due_date: "2026-06-10",
+  duration_months: installments, installments,
+});
+
+test("plan ending notices count on the bell and leave only when handled", async (t) => {
+  globalThis.window = { setInterval, clearInterval };
+  const handled = [];
+  let planEndings = [planEnding(7, 6), planEnding(8, 3)];
+  let failResolve = false;
+  const state = await mount(t, NotificationBell, "/", async (url, options) => {
+    if (url.pathname === "/api/notifications") {
+      return Response.json({ notifications: [], unread_count: 0 });
+    }
+    if (url.pathname.startsWith("/api/financial-alerts/bell")) {
+      return Response.json({ open_count: 0, unread_count: 0, page: 1, last_page: 1, alerts: [] });
+    }
+    if (url.pathname.endsWith("/resolve")) {
+      assert.equal(options.method, "POST");
+      if (failResolve) return Response.json({ msg: "fail" }, { status: 500 });
+      const id = Number(url.pathname.split("/").at(-2));
+      handled.push(id);
+      planEndings = planEndings.filter((alert) => alert.id !== id);
+    } else {
+      assert.equal(url.pathname, "/api/financial-alerts/plan-endings");
+    }
+    return Response.json({ plan_endings: planEndings });
+  }, { permissions: ["financial-alerts.view"] });
+  await flush();
+  assert.equal(state.badgeCount.value, 2);
+  assert.equal(state.planEndingLabel(planEndings[0]), "Última parcela (6 de 6) do plano semestral");
+  assert.equal(state.planEndingLabel(planEndings[1]), "Última parcela (3 de 3) do plano trimestral");
+
+  await state.onBellShown();
+  assert.equal(state.badgeCount.value, 2);
+
+  failResolve = true;
+  await state.handlePlanEnding(7);
+  assert.equal(state.planEndings.value.length, 2);
+  assert.match(state.planEndingError.value, /Tente novamente/);
+
+  failResolve = false;
+  await state.handlePlanEnding(7);
+  assert.deepEqual(handled, [7]);
+  assert.equal(state.planEndingError.value, "");
+  assert.deepEqual(state.planEndings.value.map(({ id }) => id), [8]);
   assert.equal(state.badgeCount.value, 1);
 });
