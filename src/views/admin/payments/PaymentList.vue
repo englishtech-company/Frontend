@@ -79,7 +79,6 @@ const chargeIdFilter = ref("");
 const amountFilter = ref("");
 const paidAtFrom = ref("");
 const paidAtTo = ref("");
-const chargeStatusFilter = ref<string | number | null>(null);
 const chargeView = ref<PaymentChargeView>("follow-up");
 const chargeViews: { value: PaymentChargeView; label: string }[] = [
   { value: "follow-up", label: "Em acompanhamento" },
@@ -88,21 +87,6 @@ const chargeViews: { value: PaymentChargeView; label: string }[] = [
 ];
 let latestListRequest = 0;
 const hasReceiptFilter = ref<string | number | null>(null);
-
-const chargeStatusOptions: SelectOption[] = [
-  { value: "open", label: "Aberta" },
-  { value: "paid", label: "Paga" },
-  { value: "partial", label: "Parcial" },
-  { value: "partial_overdue", label: "Parcial atrasada" },
-  { value: "overdue", label: "Atrasada" },
-  { value: "cancelled", label: "Cancelada" },
-];
-
-const availableChargeStatuses = computed(() =>
-  chargeView.value === "follow-up"
-    ? chargeStatusOptions.filter((option) => ["partial", "partial_overdue", "overdue"].includes(String(option.value)))
-    : chargeStatusOptions
-);
 
 const hasReceiptOptions: SelectOption[] = [
   { value: "true", label: "Sim" },
@@ -117,7 +101,6 @@ const activeFilterCount = computed(() =>
     amountFilter.value,
     paidAtFrom.value,
     paidAtTo.value,
-    chargeStatusFilter.value,
     hasReceiptFilter.value,
   ])
 );
@@ -293,9 +276,6 @@ async function loadPayments() {
       amount: amountFilter.value.trim() || undefined,
       paidAtFrom: paidAtFrom.value || undefined,
       paidAtTo: paidAtTo.value || undefined,
-      chargeStatus: chargeStatusFilter.value
-        ? String(chargeStatusFilter.value)
-        : undefined,
       hasReceipt:
         hasReceiptFilter.value === "true"
           ? true
@@ -325,7 +305,6 @@ async function loadPayments() {
 function selectChargeView(view: PaymentChargeView) {
   if (view === chargeView.value) return;
   chargeView.value = view;
-  chargeStatusFilter.value = null;
   total.value = 0;
   handleFilter();
 }
@@ -342,7 +321,6 @@ function clearFilters() {
   amountFilter.value = "";
   paidAtFrom.value = "";
   paidAtTo.value = "";
-  chargeStatusFilter.value = null;
   hasReceiptFilter.value = null;
   page.value = 1;
   loadPayments();
@@ -422,33 +400,6 @@ onMounted(() => {
       >
         Ver cobrança
         <i class="la la-arrow-right" aria-hidden="true"></i>
-      </RouterLink>
-    </div>
-
-    <div
-      v-if="savedPayment"
-      class="alert alert-success d-flex flex-wrap align-items-center justify-content-between gap-2"
-    >
-      <div role="status">
-        <strong>Pagamento de {{ formatCurrency(savedPayment.amount) }} registrado.</strong>
-        <div v-if="canViewCharges">
-          <template v-if="updatedBalance">
-            Saldo restante da cobrança #{{ savedPayment.charge_id }}:
-            <strong>{{ formatCurrency(updatedBalance.total_due_amount) }}</strong>
-            <span class="text-muted"> em {{ formatDate(updatedBalance.reference_date) }}.</span>
-          </template>
-          <template v-else-if="balanceUnavailable">
-            Não foi possível consultar o saldo atualizado.
-          </template>
-          <template v-else>Consultando saldo atualizado…</template>
-        </div>
-      </div>
-      <RouterLink
-        v-if="canViewCharges"
-        :to="{ name: 'ChargeView', params: { id: savedPayment.charge_id } }"
-        class="btn btn-outline-primary btn-sm"
-      >
-        Ver cobrança
       </RouterLink>
     </div>
 
@@ -551,18 +502,6 @@ onMounted(() => {
               v-model="paidAtTo"
               type="date"
               class="form-control"
-            />
-          </FilterField>
-        </div>
-        <div v-if="chargeView !== 'paid'" class="col-md-6 col-lg-3">
-          <FilterField label="Status da cobrança" id="payment-filter-charge-status">
-            <SingleSelect
-              id="payment-filter-charge-status"
-              v-model="chargeStatusFilter"
-              :options="availableChargeStatuses"
-              placeholder="Todos os status"
-              :searchable="false"
-              aria-label="Filtrar pelo status da cobrança"
             />
           </FilterField>
         </div>
